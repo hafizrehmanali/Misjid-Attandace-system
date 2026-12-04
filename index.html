@@ -3,10 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Faiza Masjid • Attendance Portal v2.0</title>
+    <title>Faiza Masjid • Attendance Portal v2.2.1</title>
     <meta name="theme-color" content="#102e29">
     <meta name="description" content="Teacher attendance workspace for Faiza Masjid.">
     <link rel="stylesheet" href="./assets/tailwind.css">
+    <link rel="stylesheet" href="./assets/lifecycle.css">
+    <link rel="stylesheet" href="./assets/professional.css">
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
     <!-- ExcelJS for Styled Professional Excel Export -->
@@ -150,7 +152,11 @@
         </div>
     </div>
 
+    <dialog id="fm-dialog" class="fm-dialog" aria-labelledby="fm-title"><div class="fm-head"><h2 id="fm-title">Student profile</h2><button class="fm-btn outline" onclick="closeLifecycle()" aria-label="Close student dialog">Close</button></div><div id="fm-content"></div></dialog>
+    <div id="fm-print" class="fm-print-area" aria-hidden="true"></div>
     <script type="module">
+        import {defaults,stats,alerts,yearly,hijri,phonePK,signatureValid} from './assets/professional.mjs';
+        import {departureReasons,courseTypes,esc,lifecycle,isActive,enrolledOn,overlaps,fmt,duration,validDate,applyLifecycle,certificateMarkup} from './assets/lifecycle.mjs';
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot, addDoc, deleteDoc, updateDoc, runTransaction, enableNetwork, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
@@ -207,18 +213,6 @@
                     holidays: 'holidays',
                     leaves: 'leaves'
                 }
-            },
-            'hafiz ahmad': {
-                id: 'ahmad',
-                name: 'Hafiz Ahmad',
-                title: "Hafiz Ahmad's Class",
-                passwords: ['78692'], // Default PIN: 1234
-                collections: {
-                    students: 'students_ahmad',
-                    attendance: 'attendance_ahmad',
-                    holidays: 'holidays_ahmad',
-                    leaves: 'leaves_ahmad'
-                }
             }
         };
 
@@ -239,11 +233,26 @@
             currentDayReasons: {},
             searchQuery: '',
             editingStudent: null,
+            archiveFilter: "All",
+            lifecycleBusy: false,
+            dayLoaded: null,
+            dayLoading: false,
+            attendanceSaving: false,
+            studentsReady: false,
+            attendanceReady: false,
+            holidaysReady:false, leavesReady:false,
             restorePreview: null,
             restoreBusy: false,
             restoreProgress: { processed: 0, total: 0, added: 0, skipped: 0, errors: [] }
         };
 
+        const activeStudents = () => state.students.filter(isActive);
+        const studentsOn = date => state.students.filter(s => enrolledOn(s,date));
+        const rangeStudents = (start,end) => state.students.filter(s => overlaps(s,start,end) || state.allAttendance.some(d=>d.date>=start&&d.date<=end&&Object.hasOwn(d.records||{},s.id)));
+        const monthStudents = month => rangeStudents(month+'-01',month+'-31');
+        const byId = id => state.students.find(s=>s.id===id);
+        const studentRef = id => doc(db,'artifacts',appId,'public','data',state.currentTeacher.collections.students,id);
+        const today = () => localDateString();
         // Active Firestore unsubscription handlers
         let unsubs = [];
 
@@ -307,27 +316,31 @@
             const unsubStudents = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.students), (snap) => {
                 state.students = snap.docs.map(d => ({ id: d.id, ...d.data() }))
                     .sort((a, b) => (parseInt(a.rollNo) || 0) - (parseInt(b.rollNo) || 0));
-                render();
+                state.studentsReady = true;
+                if (state.view === "mark-attendance" && state.dayLoaded === state.selectedDate && !state.dayLoading) fillDayDefaults(state.selectedDate);
+                renderFromListener();
             });
 
             const unsubAtt = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.attendance), (snap) => {
                 state.allAttendance = snap.docs.map(d => ({ date: d.id, ...d.data() }));
-                render();
+                state.attendanceReady = true;
+                renderFromListener();
             });
 
             const unsubHolidays = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.holidays), (snap) => {
-                state.holidays = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                render();
+                state.holidays = snap.docs.map(d => ({ id: d.id, ...d.data() }));state.holidaysReady=true;
+                renderFromListener();
             });
 
             const unsubLeaves = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.leaves), (snap) => {
-                state.leaves = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                render();
+                state.leaves = snap.docs.map(d => ({ id: d.id, ...d.data() }));state.leavesReady=true;
+                renderFromListener();
             });
 
             unsubs = [unsubStudents, unsubAtt, unsubHolidays, unsubLeaves];
         }
 
+        function renderFromListener(){if(['individual-report','guardian-message','settings'].includes(state.view)&&document.querySelector('#pro-report-form,#pro-msg-form,#pro-settings-form'))return;render();}
         function getActiveLeave(studentId, dateStr) {
             return (state.leaves || []).find(l => l.studentId === studentId && dateStr >= l.startDate && dateStr <= l.endDate);
         }
@@ -336,45 +349,29 @@
             return (state.holidays || []).find(h => dateStr >= h.startDate && dateStr <= h.endDate);
         }
 
+        let dayRequest = 0;
+        function fillDayDefaults(date) {
+            for(const s of studentsOn(date)) {
+                if(state.currentDayAttendance[s.id] !== undefined) continue;
+                const leave=getActiveLeave(s.id,date);
+                state.currentDayAttendance[s.id]=leave?'L':'P';
+                state.currentDayReasons[s.id]=leave?.reason||'';
+            }
+        }
         async function fetchDayAttendance(date) {
-            if (!state.user || !state.currentTeacher) return;
-            const cols = state.currentTeacher.collections;
-            const docRef = doc(db, 'artifacts', appId, 'public', 'data', cols.attendance, date);
+            if (!state.user || !state.currentTeacher || !validDate(date)) return;
+            const request=++dayRequest, teacher=state.currentTeacher;
+            state.dayLoading=true; state.dayLoaded=null; state.currentDayAttendance={}; state.currentDayReasons={}; render();
             try {
-                const snap = await getDoc(docRef);
-                if (snap.exists()) {
-                    const data = snap.data();
-                    state.currentDayAttendance = data.records || {};
-                    state.currentDayReasons = data.reasons || {};
-                    
-                    state.students.forEach(s => {
-                        const activeLeave = getActiveLeave(s.id, date);
-                        if (activeLeave) {
-                            state.currentDayAttendance[s.id] = 'L';
-                            state.currentDayReasons[s.id] = activeLeave.reason;
-                        } else if (state.currentDayAttendance[s.id] === undefined) {
-                            state.currentDayAttendance[s.id] = 'P';
-                            state.currentDayReasons[s.id] = '';
-                        }
-                    });
-                } else {
-                    const defaults = {};
-                    const defaultReasons = {};
-                    state.students.forEach(s => {
-                        const activeLeave = getActiveLeave(s.id, date);
-                        if (activeLeave) {
-                            defaults[s.id] = 'L';
-                            defaultReasons[s.id] = activeLeave.reason;
-                        } else {
-                            defaults[s.id] = 'P';
-                            defaultReasons[s.id] = '';
-                        }
-                    });
-                    state.currentDayAttendance = defaults;
-                    state.currentDayReasons = defaultReasons;
-                }
-            } catch (e) { showToast("Local Mode"); }
-            render();
+                const snap=await getDoc(doc(db,'artifacts',appId,'public','data',teacher.collections.attendance,date));
+                if(request!==dayRequest||state.currentTeacher!==teacher||state.selectedDate!==date) return;
+                const data=snap.exists()?snap.data():{};
+                state.currentDayAttendance={...(data.records||{})}; state.currentDayReasons={...(data.reasons||{})};
+                fillDayDefaults(date);
+                for(const s of studentsOn(date)) { const leave=getActiveLeave(s.id,date); if(leave){state.currentDayAttendance[s.id]='L';state.currentDayReasons[s.id]=leave.reason||'';} }
+                state.dayLoaded=date;
+            } catch(e) { if(request===dayRequest) showToast('Could not load this day. Retry before saving.','alert-circle'); }
+            finally { if(request===dayRequest) {state.dayLoading=false;render();} }
         }
 
         window.handleLogin = (e) => {
@@ -402,7 +399,8 @@
         };
 
         window.handleLogout = () => {
-            if (state.restoreBusy) return showToast('Finish restore before logging out', 'info');
+            if (state.restoreBusy || state.lifecycleBusy || state.attendanceSaving) return showToast('Finish the current save before logging out', 'info');
+            closeLifecycle(); ++dayRequest; state.studentsReady=false; state.attendanceReady=false;state.holidaysReady=false;state.leavesReady=false; state.dayLoaded=null; state.dayLoading=false;
             stopListeners();
             state.isLoggedIntoApp = false;
             state.currentTeacher = null;
@@ -425,6 +423,7 @@
         };
 
         window.setView = (viewName) => {
+            if (state.lifecycleBusy || state.attendanceSaving) return showToast('Save in progress','info');
             if (state.restoreBusy && viewName !== 'backup') return showToast('Restore in progress', 'info');
             if (!state.isLoggedIntoApp && viewName !== 'login') return;
             state.view = viewName;
@@ -455,6 +454,8 @@
             const rollNo = document.getElementById('new-student-roll').value.trim();
             const contactNo = document.getElementById('new-student-contact').value.trim();
             const relation = document.getElementById('new-student-relation').value.trim();
+            const enrollment = document.getElementById('new-student-enrollment').value;
+            if (enrollment && (!validDate(enrollment)||enrollment>today())) return showToast('Choose a valid enrollment date','alert-circle');
 
             if (!name || !rollNo || !father) return showToast("Required: Roll#, Name & Father Name", "alert-circle");
             try {
@@ -464,9 +465,10 @@
                     rollNo, 
                     contactNo: contactNo || '', 
                     contactRelation: relation || 'Father',
-                    createdAt: new Date().toISOString()
+                    createdAt: new Date().toISOString(),
+                    lifecycle: {periods:[{start:enrollment||null,end:null}],events:[],certificates:[]}
                 });
-                showToast("Student Registered", "user-plus");
+                logPro('Student enrolled',name);showToast("Student Registered", "user-plus");
                 document.getElementById('new-student-name').value = '';
                 document.getElementById('new-student-father').value = '';
                 document.getElementById('new-student-contact').value = '';
@@ -503,7 +505,7 @@
                     contactRelation: relation || 'Father' 
                 });
                 state.editingStudent = null;
-                showToast("Record Updated", "check-circle");
+                logPro('Student details updated',name);showToast("Record Updated", "check-circle");
                 render();
             } catch (e) { showToast("Save failed"); }
         };
@@ -513,14 +515,7 @@
             render();
         };
 
-        window.deleteStudent = async (id) => {
-            if (!state.currentTeacher) return;
-            const cols = state.currentTeacher.collections;
-            if (window.confirm("Remove this student?")) {
-                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', cols.students, id));
-                showToast("Student Removed", "trash-2");
-            }
-        };
+        window.deleteStudent = id => openStudentLifecycle(id, "depart"); // retained handler, no hard deletion
 
         window.addClassOff = async () => {
             if (!state.currentTeacher) return;
@@ -536,7 +531,7 @@
                     endDate: end,
                     label: label
                 });
-                showToast("Planned Off Registered", "check-circle");
+                logPro('Holiday scheduled',label+' · '+start+' to '+end);showToast("Planned Off Registered", "check-circle");
                 document.getElementById('holiday-label').value = '';
             } catch (e) { showToast("Failed to save holiday"); }
         };
@@ -546,7 +541,7 @@
             const cols = state.currentTeacher.collections;
             if (window.confirm("Cancel this planned off?")) {
                 await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', cols.holidays, id));
-                showToast("Planned Off Removed", "trash-2");
+                logPro('Holiday removed',id);showToast("Planned Off Removed", "trash-2");
             }
         };
 
@@ -566,7 +561,7 @@
                     endDate: end,
                     reason: reason
                 });
-                showToast("Range Leave Stored", "check-circle");
+                logPro('Leave scheduled',byId(sid)?.name||sid);showToast("Range Leave Stored", "check-circle");
                 document.getElementById('leave-reason').value = '';
             } catch (e) { showToast("Failed to save leave planner"); }
         };
@@ -576,7 +571,7 @@
             const cols = state.currentTeacher.collections;
             if (window.confirm("Remove this leave record?")) {
                 await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', cols.leaves, id));
-                showToast("Leave Record Deleted", "trash-2");
+                logPro('Leave removed',id);showToast("Leave Record Deleted", "trash-2");
             }
         };
 
@@ -585,7 +580,9 @@
             setView('mark-attendance');
         };
 
+        window.stateDate = () => state.selectedDate;
         window.updateDate = (val) => {
+            if (!validDate(val) || state.attendanceSaving) return;
             state.selectedDate = val;
             fetchDayAttendance(val);
         };
@@ -608,6 +605,7 @@
         };
 
         window.setStatus = (sid, status) => {
+            if (state.dayLoaded !== state.selectedDate || state.attendanceSaving || !byId(sid) || !enrolledOn(byId(sid),state.selectedDate)) return;
             state.currentDayAttendance[sid] = status;
             if (status !== 'L') {
                 state.currentDayReasons[sid] = '';
@@ -620,7 +618,8 @@
         };
 
         window.markAll = (status) => {
-            state.students.forEach(s => {
+            if (state.dayLoaded !== state.selectedDate || state.attendanceSaving) return;
+            studentsOn(state.selectedDate).forEach(s => {
                 state.currentDayAttendance[s.id] = status;
                 if (status !== 'L') state.currentDayReasons[s.id] = '';
             });
@@ -628,17 +627,22 @@
         };
 
         window.saveAttendance = async () => {
-            if (!state.currentTeacher) return;
-            const cols = state.currentTeacher.collections;
+            if (!state.currentTeacher || state.dayLoading || state.dayLoaded!==state.selectedDate || !state.studentsReady || state.attendanceSaving) return showToast('Wait for the register to load, or retry the date','alert-circle');
+            const date=state.selectedDate, cols=state.currentTeacher.collections;
+            const records={},reasons={};
+            for(const s of studentsOn(date)) {
+                if (state.currentDayAttendance[s.id]===undefined) continue;
+                records[s.id]=state.currentDayAttendance[s.id]; reasons[s.id]=state.currentDayReasons[s.id]||'';
+            }
+            // Merge only currently eligible student entries: historical or orphaned IDs stay untouched.
+            if (!Object.keys(records).length) return showToast('No enrolled students on this date','info');
+            state.attendanceSaving=true;render();
             try {
-                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', cols.attendance, state.selectedDate), {
-                    date: state.selectedDate,
-                    records: state.currentDayAttendance,
-                    reasons: state.currentDayReasons || {}
-                });
-                showToast("Saved to Cloud", "cloud-upload");
-                setView('dashboard');
-            } catch (e) { showToast("Saved Offline"); }
+                await setDoc(doc(db,'artifacts',appId,'public','data',cols.attendance,date),{date,records,reasons},{merge:true});
+                logPro('Attendance saved',date+' · '+Object.keys(records).length+' student marks');showToast('Saved to Cloud','cloud-upload');
+                state.attendanceSaving=false;setView('dashboard');
+            } catch(e) { showToast('Save not confirmed. Please retry.','alert-circle'); }
+            finally {state.attendanceSaving=false;render();}
         };
 
         window.confirmAndCall = (studentName, fatherName, relation, number) => {
@@ -758,7 +762,7 @@
 
                 headerRow.font = { name: 'Inter', bold: true, size: 10, color: { argb: 'FF1E293B' } };
 
-                state.students.forEach((s, sIdx) => {
+                monthStudents(state.selectedReportMonth).forEach((s, sIdx) => {
                     const rNum = 5 + sIdx;
                     const row = wsRegister.getRow(rNum);
                     row.height = 24;
@@ -882,7 +886,7 @@
                     cell.alignment = { horizontal: idx === 0 || idx === 3 ? 'center' : 'left', vertical: 'middle' };
                 });
 
-                state.students.forEach((s, sIdx) => {
+                activeStudents().forEach((s, sIdx) => {
                     const rNum = 5 + sIdx;
                     const row = wsDirectory.getRow(rNum);
                     row.height = 24;
@@ -991,9 +995,12 @@
         // Backup v2 keeps the original arrays and document IDs, plus metadata.
         window.downloadBackup = () => {
             if (!state.currentTeacher || state.restoreBusy) return;
+            if(!state.studentsReady||!state.attendanceReady||!state.holidaysReady||!state.leavesReady)return showToast('Wait for all records to load before exporting','alert-circle');
+            proSettings.lastBackup=new Date().toISOString();logPro('Backup downloaded','JSON export requested');
             const data = {
                 format: 'faiza-masjid-backup',
-                version: 2,
+                version: 4,
+                deviceData:{settings:{...proSettings,signature:undefined},activity:proActivity},
                 teacher: state.currentTeacher.name,
                 teacherId: state.currentTeacher.id,
                 exportedAt: new Date().toISOString(),
@@ -1018,7 +1025,7 @@
         function validateRestoreFile(payload) {
             if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid JSON backup format.');
             if (payload.teacher !== state.currentTeacher.name || (payload.teacherId && payload.teacherId !== state.currentTeacher.id)) {
-                throw new Error('This backup belongs to a different teacher. Switch workspaces to restore it.');
+                throw new Error('This backup belongs to a different teacher and cannot be restored here.');
             }
             const counts = {};
             for (const key of BACKUP_KEYS) {
@@ -1102,6 +1109,8 @@
             }
             state.restoreBusy = false;
             state.restorePreview = null;
+            const imported=payload.deviceData?.activity;if(Array.isArray(imported)){const seen=new Set(proActivity.map(a=>a.id));for(const a of imported.slice(0,1000)){if(a&&typeof a.id==='string'&&!seen.has(a.id)&&typeof a.at==='string'&&Number.isFinite(Date.parse(a.at))&&typeof a.action==='string'){proActivity.push({id:a.id.slice(0,100),at:a.at,action:a.action.slice(0,100),detail:String(a.detail||'').slice(0,250)});seen.add(a.id);}}proActivity.sort((a,b)=>b.at.localeCompare(a.at));}
+            logPro('Backup restore finished',state.restoreProgress.added+' added · '+state.restoreProgress.skipped+' skipped · '+state.restoreProgress.errors.length+' errors');
             render();
             if (state.restoreProgress.errors.length) showToast('Restore finished with some errors; review details', 'alert-circle');
             else showToast(`Restore complete: ${state.restoreProgress.added} added, ${state.restoreProgress.skipped} already exist`, 'check-circle');
@@ -1142,7 +1151,7 @@
                         <form onsubmit="handleLogin(event)" class="w-full max-w-sm space-y-4">
                             <div>
                                 <label class="text-[10px] font-bold uppercase tracking-widest text-emerald-200 block mb-1">Teacher Username</label>
-                                <input id="login-user" type="text" placeholder="hafiz rehman ali / hafiz ahmad" class="w-full p-4 bg-white/10 border border-white/20 rounded-2xl outline-none focus:bg-white/20 transition-all font-bold placeholder:text-white/30 text-sm">
+                                <input id="login-user" type="text" placeholder="hafiz rehman ali" class="w-full p-4 bg-white/10 border border-white/20 rounded-2xl outline-none focus:bg-white/20 transition-all font-bold placeholder:text-white/30 text-sm">
                             </div>
                             <div>
                                 <label class="text-[10px] font-bold uppercase tracking-widest text-emerald-200 block mb-1">Access PIN</label>
@@ -1179,12 +1188,14 @@
                 const links = [
                     ['mark-attendance','calendar-check','Attendance','Mark daily register'],
                     ['manage-students','users','Students','Manage enrollment'],
+                    ['student-archive','archive','Student archive',`${state.students.filter(s=>!isActive(s)).length} former students`],
                     ['weekly-register','calendar-range','Weekly register','Browse each week'],
                     ['reports','chart-column','Monthly reports','View & export data'],
                     ['contact-log','phone-call','Contact log','Guardian numbers'],
                     ['leave-planner','calendar-heart','Leave planner','Scheduled student leave'],
                     ['class-holidays','calendar-days','Class holidays','Manage days off'],
-                    ['backup','database-backup','Backup & restore','Safeguard records']
+                    ['backup','database-backup','Backup & restore','Safeguard records'],
+                    ['certificate-centre','award','Certificate centre','Issue & manage'],['individual-report','file-text','Student reports','Individual performance'],['annual-report','chart-no-axes-combined','Annual report','Teaching summary'],['guardian-message','message-circle','WhatsApp templates','Guardian communication'],['activity','history','Activity history','Recent changes'],['settings','settings','Settings','Appearance & preferences']
                 ];
                 container.innerHTML = `
                     <div class="dashboard-shell">
@@ -1193,7 +1204,7 @@
                                 <div class="w-10 h-10 rounded-2xl bg-[#194e3b] text-white flex items-center justify-center flex-shrink-0"><i data-lucide="book-open" class="w-5 h-5"></i></div>
                                 <div class="min-w-0">
                                     <div class="font-black text-[#183f31] text-sm tracking-tight truncate">Faiza Masjid</div>
-                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.0</div>
+                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.2.1</div>
                                 </div>
                             </div>
                             <button onclick="handleLogout()" title="Log out" aria-label="Log out" class="bg-white border border-[#e2ebe5] rounded-2xl p-3 text-[#60796b] hover:text-red-600"><i data-lucide="log-out" class="w-4 h-4"></i></button>
@@ -1201,7 +1212,7 @@
                         <section class="hero mb-5">
                             <div class="relative z-10">
                                 <div class="hero-meta mb-2">${new Date().toLocaleDateString('en-PK',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
-                                <h1 class="dashboard-title text-[27px] sm:text-4xl font-extrabold leading-tight mb-1">Assalamu Alaikum</h1>
+                                <div class="hero-meta mb-2">${esc(hijri(today,proSettings.hijriOffset))} · calculated</div><h1 class="dashboard-title text-[27px] sm:text-4xl font-extrabold leading-tight mb-1">Assalamu Alaikum</h1>
                                 <p class="text-[#c7e8db] font-semibold text-sm mb-6">${teacher ? teacher.name : 'Teacher'}'s workspace</p>
                                 <button onclick="openTodayAttendance()" class="hero-button"><i data-lucide="check-check" class="w-4 h-4"></i> Mark today's attendance <i data-lucide="arrow-up-right" class="w-4 h-4"></i></button>
                             </div>
@@ -1211,12 +1222,12 @@
                             <span class="subtle-badge">${navigator.onLine ? 'Cloud connected' : 'Offline mode'}</span>
                         </div>
                         <div class="stat-grid mb-7">
-                            <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="users" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">CLASS</span></div><div class="stat-value text-[#1c3b2f]">${state.students.length}</div><div class="stat-label">Total students</div></div>
+                            <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="users" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">CLASS</span></div><div class="stat-value text-[#1c3b2f]">${activeStudents().length}</div><div class="stat-label">Active students</div></div>
                             <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="calendar-days" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">HISTORY</span></div><div class="stat-value text-[#1c3b2f]">${state.allAttendance.length}</div><div class="stat-label">Saved class days</div></div>
                             <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="check-circle-2" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">TODAY</span></div><div class="stat-value text-[#1c3b2f]">${todayRecord ? todayPresent : '—'}</div><div class="stat-label">Present ${todayRecord ? `· ${todayAbsent} absent` : '· not saved yet'}</div></div>
                             <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="trending-up" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">RECENT</span></div><div class="stat-value text-[#1c3b2f]">${attendanceRate === null ? '—' : attendanceRate + '%'}</div><div class="stat-label">Average last ${recentDays.length} saved days</div></div>
                         </div>
-                        <h2 class="page-title text-[17px] font-extrabold text-[#193d32] mb-3">Workspace</h2>
+                        ${dashboardPro()}<h2 class="page-title text-[17px] font-extrabold text-[#193d32] mb-3">Workspace</h2>
                         <div class="dash-actions mb-7">
                             ${links.map(([view, icon, title, sub]) => `
                               <button onclick="setView('${view}')" class="dash-action">
@@ -1236,11 +1247,18 @@
                                 return `<div class="grid grid-cols-[88px_1fr_45px] sm:grid-cols-[115px_1fr_45px] gap-3 items-center"><div class="text-[11px] font-bold text-[#567466]">${new Date(day.date + 'T12:00:00').toLocaleDateString('en-PK',{day:'numeric',month:'short'})}</div><div class="session-bar"><div class="session-bar-fill" style="width:${percent}%"></div></div><div class="text-right text-[11px] font-extrabold text-[#214a39]">${percent}%</div></div>`;
                               }).join('')}</div>` : `<div class="text-center py-8"><i data-lucide="calendar-clock" class="w-7 h-7 mx-auto mb-3 text-[#91b5a2]"></i><p class="font-bold text-[#547464] text-xs">No attendance days saved yet</p><p class="text-[11px] text-[#8ca297] mt-1">Your recent sessions will appear here.</p></div>`}
                         </div>
-                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.0</div>
+                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.2</div>
                     </div>
                 `;
+            } else if(state.view==='certificate-centre'){container.innerHTML=centreMarkup();
+            } else if(state.view==='individual-report'){container.innerHTML=reportsProMarkup();
+            } else if(state.view==='annual-report'){container.innerHTML=annualPage();
+            } else if(state.view==='alerts'){container.innerHTML=proPage('Attendance alerts',alertRows(getAlerts()));
+            } else if(state.view==='settings'){container.innerHTML=settingsMarkup();
+            } else if(state.view==='activity'){container.innerHTML=activityMarkup();
+            } else if(state.view==='guardian-message'){if(!state.studentsReady){container.innerHTML=proPage('WhatsApp templates','<p>Loading students…</p>');}else{container.innerHTML=proPage('WhatsApp templates',`<div class="fm-row">${messageForm('')}</div>`);proMessageRefresh();}
             } else if (state.view === 'manage-students') {
-                const filteredStudents = state.students.filter(s => s.name.toLowerCase().includes(state.searchQuery) || s.rollNo.includes(state.searchQuery));
+                const filteredStudents = activeStudents().filter(s => s.name.toLowerCase().includes(state.searchQuery) || String(s.rollNo).includes(state.searchQuery));
                 const lastRoll = state.students.length > 0 ? Math.max(...state.students.map(s => parseInt(s.rollNo) || 0)) : 0;
                 const nextRoll = lastRoll + 1;
 
@@ -1307,10 +1325,12 @@
                                     </div>
                                 </div>
 
+                                <div class="fm-field"><label for="new-student-enrollment">Enrollment date (optional)</label><input id="new-student-enrollment" type="date" max="${today()}" value="${today()}"></div>
                                 <button onclick="addStudent()" class="w-full bg-emerald-600 text-white p-4 rounded-2xl font-black shadow-lg shadow-emerald-100 active:scale-95 transition-all flex items-center justify-center gap-2"><i data-lucide="plus-circle" class="w-5 h-5"></i> Enroll Student</button>
                             </div>
                         `}
 
+                        <div class="fm-actions" style="margin:0 0 14px"><button class="fm-btn secondary" onclick="setView('student-archive')"><i data-lucide="archive" class="w-4 h-4"></i> Student archive (${state.students.filter(s=>!isActive(s)).length})</button></div>
                         <div class="mb-4 relative">
                             <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
                             <input id="student-search" type="text" oninput="handleSearch(event)" value="${state.searchQuery}" class="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-medium" placeholder="Search students...">
@@ -1323,15 +1343,18 @@
                                         <div class="w-10 h-10 bg-emerald-50 text-emerald-700 rounded-2xl flex items-center justify-center font-black border border-emerald-100 text-xs">${s.rollNo}</div>
                                         <div><p class="font-bold text-slate-800 leading-tight">${s.name}</p><p class="text-[10px] text-slate-400 font-bold uppercase tracking-tight">${s.fatherName}</p></div>
                                     </div>
-                                    <div class="flex gap-1">
-                                        <button onclick="startEditing('${s.id}')" class="p-2 text-slate-300 hover:text-emerald-500 transition-colors"><i data-lucide="user-cog" class="w-4.5 h-4.5"></i></button>
-                                        <button onclick="deleteStudent('${s.id}')" class="p-2 text-slate-200 hover:text-red-500 transition-colors"><i data-lucide="trash-2" class="w-4.5 h-4.5"></i></button>
+                                    <div class="fm-student-actions">
+                                        <button onclick="startEditing('${s.id}')" class="fm-icon-button" title="Edit student"><i data-lucide="user-cog" class="w-4 h-4"></i></button>
+                                        <button onclick="openStudentLifecycle('${s.id}','profile')" class="fm-icon-button">Journey</button>
+                                        <button onclick="deleteStudent('${s.id}')" class="fm-icon-button" title="Record departure">Leave</button>
                                     </div>
                                 </div>
                             `).join('')}
                         </div>
                     </div>
                 `;
+            } else if (state.view === 'student-archive') {
+                container.innerHTML = archiveMarkup();
             } else if (state.view === 'class-holidays') {
                 container.innerHTML = `
                     <div class="p-6 workspace-page">
@@ -1382,7 +1405,7 @@
                             <p class="text-[10px] font-black uppercase text-emerald-600 tracking-widest ml-1">Schedule Long-Term Leave</p>
                             <select id="leave-student-id" class="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none font-bold">
                                 <option value="">-- Choose Student --</option>
-                                ${state.students.map(s => `<option value="${s.id}">Roll ${s.rollNo} - ${s.name}</option>`).join('')}
+                                ${activeStudents().map(s => `<option value="${s.id}">Roll ${s.rollNo} - ${s.name}</option>`).join('')}
                             </select>
                             <div class="flex gap-2">
                                 <div class="flex-1">
@@ -1469,7 +1492,7 @@
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">
-                                        ${state.students.map(s => {
+                                        ${rangeStudents(days[0].dateStr,days[6].dateStr).map(s => {
                                             return `
                                                 <tr>
                                                     <td class="py-4 font-black text-emerald-700 text-xs">${s.rollNo}</td>
@@ -1518,7 +1541,7 @@
                     </div>
                 `;
             } else if (state.view === 'contact-log') {
-                const filteredStudents = state.students.filter(s => s.name.toLowerCase().includes(state.searchQuery) || s.rollNo.includes(state.searchQuery));
+                const filteredStudents = activeStudents().filter(s => s.name.toLowerCase().includes(state.searchQuery) || String(s.rollNo).includes(state.searchQuery));
                 container.innerHTML = `
                     <div class="p-6 workspace-page">
                         <div class="flex items-center gap-4 mb-6">
@@ -1558,7 +1581,7 @@
                     </div>
                 `;
             } else if (state.view === 'mark-attendance') {
-                const filteredStudents = state.students.filter(s => s.name.toLowerCase().includes(state.searchQuery) || s.rollNo.includes(state.searchQuery));
+                const filteredStudents = studentsOn(state.selectedDate).filter(s => s.name.toLowerCase().includes(state.searchQuery) || String(s.rollNo).includes(state.searchQuery));
                 const activeHoliday = getActiveHoliday(state.selectedDate);
 
                 container.innerHTML = `
@@ -1571,6 +1594,7 @@
                             <input type="date" value="${state.selectedDate}" onchange="updateDate(this.value)" class="p-2 bg-emerald-50 border-0 rounded-xl text-xs font-black text-emerald-700 outline-none">
                         </div>
 
+                        ${state.dayLoading || !state.studentsReady ? '<div class="fm-att-note">Loading register…</div>' : state.dayLoaded!==state.selectedDate ? '<div class="fm-att-note">Register not loaded. <button class="fm-btn outline" onclick="updateDate(stateDate())">Retry</button></div>' : ''}
                         ${activeHoliday ? `
                             <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4 flex gap-3 items-start">
                                 <i data-lucide="info" class="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5"></i>
@@ -1593,6 +1617,7 @@
                         </div>
 
                         <div class="space-y-3">
+                            ${!filteredStudents.length?'<div class="fm-att-note">No matching students enrolled on this date.</div>':''}
                             ${filteredStudents.map(s => {
                                 const activeStudentLeave = getActiveLeave(s.id, state.selectedDate);
                                 return `
@@ -1629,13 +1654,13 @@
                             }).join('')}
                         </div>
                         <div class="attendance-save-bar fixed bottom-0 left-0 right-0 mx-auto p-4 bg-white/95 backdrop-blur-md border-t border-slate-100 z-40">
-                            <button onclick="saveAttendance()" class="w-full bg-emerald-600 text-white py-4 rounded-3xl font-black text-lg shadow-xl active:scale-95 transition-all">COMMIT ATTENDANCE</button>
+                            <button onclick="saveAttendance()" ${state.dayLoading||state.dayLoaded!==state.selectedDate||!state.studentsReady||state.attendanceSaving?'disabled':''} class="w-full bg-emerald-600 text-white py-4 rounded-3xl font-black text-lg shadow-xl active:scale-95 transition-all">COMMIT ATTENDANCE</button>
                         </div>
                     </div>
                 `;
             } else if (state.view === 'reports') {
                 const statsMap = {};
-                state.students.forEach(s => statsMap[s.id] = { roll: s.rollNo, name: s.name, P:0, A:0, L:0, total:0 });
+                monthStudents(state.selectedReportMonth).forEach(s => statsMap[s.id] = { roll: s.rollNo, name: s.name, P:0, A:0, L:0, total:0 });
                 
                 const filteredAtt = state.allAttendance.filter(day => {
                     const isReportMonth = day.date.startsWith(state.selectedReportMonth);
@@ -1742,7 +1767,7 @@
                                 <div><h3 class="font-extrabold text-[#1e4735] text-[17px]">Download a copy</h3><p class="text-xs leading-relaxed text-[#839588] mt-1">Save your class records as a JSON backup on your device. Files include document IDs so older records can be recovered.</p></div>
                             </div>
                             <div class="grid grid-cols-4 gap-2 mb-5">
-                                ${[['Students',state.students.length],['Days',state.allAttendance.length],['Holidays',state.holidays.length],['Leaves',state.leaves.length]].map(([name,count])=>`<div class="rounded-xl bg-[#f4f9f5] p-2 text-center"><div class="font-extrabold text-[#20543b] text-lg">${count}</div><div class="text-[#729581] text-[9px] font-semibold">${name}</div></div>`).join('')}
+                                ${[['All students',state.students.length],['Days',state.allAttendance.length],['Holidays',state.holidays.length],['Leaves',state.leaves.length]].map(([name,count])=>`<div class="rounded-xl bg-[#f4f9f5] p-2 text-center"><div class="font-extrabold text-[#20543b] text-lg">${count}</div><div class="text-[#729581] text-[9px] font-semibold">${name}</div></div>`).join('')}
                             </div>
                             <button onclick="downloadBackup()" ${state.restoreBusy ? 'disabled' : ''} class="w-full rounded-2xl bg-[#116d50] text-white p-4 font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-50"><i data-lucide="download" class="w-4 h-4"></i> Download JSON backup</button>
                             <p class="text-[10px] text-slate-400 mt-3">Snapshot of records currently loaded (${total} records). For the most complete backup, use the app online after the class finishes loading.</p>
@@ -1804,9 +1829,111 @@
                 ['backup','database','Backup']
             ];
             nav.classList.remove('hidden');
-            const active = ['backup','class-holidays','leave-planner','contact-log','weekly-register'].includes(state.view) ? 'backup' : state.view;
+            const active = state.view==='student-archive' ? 'manage-students' : ['backup','class-holidays','leave-planner','contact-log','weekly-register'].includes(state.view) ? 'backup' : state.view;
             nav.innerHTML = items.map(([view,icon,label]) => `<button type="button" onclick="setView('${view}')" class="nav-item ${active === view ? 'active' : ''}" aria-label="${label}" ${active === view ? 'aria-current="page"' : ''}><i data-lucide="${icon}"></i><span>${label}</span></button>`).join('');
         }
+
+        // Lifecycle UI is outside the live-rendered workspace, so a listener cannot erase an open form.
+        const fmDialog = () => document.getElementById('fm-dialog');
+        const fmContent = () => document.getElementById('fm-content');
+        const options = arr => arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
+        const fmField = (label,input) => `<div class="fm-field"><label>${label}</label>${input}</div>`;
+        const fmButton = (id,action,label,cls='secondary') => `<button class="fm-btn ${cls}" type="button" data-fm-id="${esc(id)}" data-fm-action="${action}">${label}</button>`;
+        function archiveMarkup(){
+            const archived=state.students.filter(s=>!isActive(s));
+            const filtered=archived.filter(s=>(state.archiveFilter==='All'||lifecycle(s).periods.at(-1).reason===state.archiveFilter)&&`${s.name} ${s.rollNo}`.toLowerCase().includes(state.searchQuery));
+            return `<div class="workspace-page p-6"><div class="fm-head"><div><h2>Student archive</h2><p class="fm-sub">Former students · All history retained</p></div><button class="fm-btn outline" onclick="setView('manage-students')">Students</button></div><div class="fm-counts">${[['Graduated',archived.filter(s=>lifecycle(s).periods.at(-1).reason===departureReasons[0]).length],['Transferred',archived.filter(s=>lifecycle(s).periods.at(-1).reason===departureReasons[1]).length],['Other departures',archived.filter(s=>!departureReasons.slice(0,2).includes(lifecycle(s).periods.at(-1).reason)).length],['Total archived',archived.length]].map(([label,count])=>`<div class="fm-count"><strong>${count}</strong><span>${label}</span></div>`).join('')}</div><div class="fm-filter"><input class="fm-search" id="student-search" aria-label="Search archive" placeholder="Search former students…" value="${esc(state.searchQuery)}" oninput="handleSearch(event)"><select class="fm-search" aria-label="Filter departure reason" onchange="setArchiveFilter(this.value)">${['All',...departureReasons].map(r=>`<option ${state.archiveFilter===r?'selected':''} value="${esc(r)}">${esc(r==='All'?'All departure reasons':r)}</option>`).join('')}</select></div>${filtered.map(s=>{const l=lifecycle(s),last=l.periods.at(-1);return `<div class="fm-row"><h3>${esc(s.name)}</h3><div class="fm-sub">Roll ${esc(s.rollNo)} · ${fmt(l.periods[0].start)} – ${fmt(last.end)}</div><span class="fm-tag">${esc(last.reason||'Archived')}</span><p class="fm-sub">${esc(duration(l,today()))}${last.destination?' · '+esc(last.destination):''}</p><div class="fm-actions">${fmButton(s.id,'profile','View journey')}${fmButton(s.id,'reactivate','Reactivate','outline')}${l.periods.some(p=>p.reason===departureReasons[0])?fmButton(s.id,'certificate','Create certificate',''):''}</div></div>`}).join('')||'<div class="fm-row fm-sub">No matching archived students.</div>'}</div>`;
+        }
+        window.setArchiveFilter = val => {state.archiveFilter=val;render();};
+        function openFm(title,markup){document.getElementById('fm-title').textContent=title;fmContent().innerHTML=markup;if(!fmDialog().open)fmDialog().showModal();}
+        window.closeLifecycle = () => {if(!state.lifecycleBusy&&fmDialog().open){fmDialog().close();fmContent().innerHTML='';document.getElementById('fm-print').innerHTML='';}};
+        fmDialog().addEventListener('cancel',e=>{if(state.lifecycleBusy)e.preventDefault();});
+        fmDialog().addEventListener('close',()=>{if(!state.lifecycleBusy){fmContent().innerHTML='';document.getElementById('fm-print').innerHTML='';}});
+        function profileMarkup(s){
+            const l=lifecycle(s), periods=l.periods, events=periods.flatMap((p,i)=>[{date:p.start,type:i?'Reactivated':'Enrolled',notes:i?p.returnNotes:'Joined your class',order:0},...(p.end?[{date:p.end,type:p.reason||'Departed',notes:[p.destination,p.notes].filter(Boolean).join(' · '),order:2}]:[])]).concat(l.events.map(e=>({...e,order:1})),l.certificates.flatMap(c=>[{date:c.issued,type:'Certificate issued',notes:certLabel(c),order:3},...(c.voidedAt?[{date:c.voidedAt,type:'Certificate voided',notes:c.voidReason,order:4}]:[])])).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||a.order-b.order);
+            const att=state.allAttendance.filter(d=>!getActiveHoliday(d.date)&&Object.hasOwn(d.records||{},s.id));const counts=['P','A','L'].map(k=>att.filter(d=>d.records[s.id]===k).length);
+            return `<h3 style="margin-top:0">${esc(s.name)}</h3><p class="fm-sub">Roll ${esc(s.rollNo)} · ${isActive(s)?'Active student':'Archived student'} · ${esc(duration(l,today()))}</p><div class="fm-row"><p class="fm-sub">Guardian: ${esc(s.fatherName||'—')} · ${esc(s.contactNo||'No phone recorded')}</p><p class="fm-sub">Saved attendance (excluding holidays): ${counts[0]} present · ${counts[1]} absent · ${counts[2]} leave</p>${!periods[0].start&&s.createdAt?`<p class="fm-sub">Recorded registration: ${fmt(String(s.createdAt).slice(0,10))}. Confirm the actual enrollment date below if known.</p>`:''}</div><h3>Educational journey</h3><div style="margin-top:14px">${events.map(e=>`<div class="fm-event"><div class="fm-sub">${fmt(e.date)}</div><strong>${esc(e.type)}</strong><div class="fm-sub">${esc(e.notes||'')}</div></div>`).join('')}</div><h3>Enrollment periods</h3>${periods.map(p=>`<div class="fm-row"><strong>${fmt(p.start)} — ${p.end?fmt(p.end):'Present'}</strong><p class="fm-sub">${esc(p.reason||'Currently enrolled')}${p.destination?' · '+esc(p.destination):''}</p></div>`).join('')}<h3>Certificates</h3>${l.certificates.map((c,i)=>`<div class="fm-row"><strong>${esc(certLabel(c))}</strong><p class="fm-sub">${c.voidedAt?'Voided · ':''}${c.number?esc(c.number)+' · ':''}${fmt(c.issued)}</p>${fmButton(s.id,'view-cert:'+i,'View / print','outline')}</div>`).join('')||'<p class="fm-sub">No certificates issued.</p>'}<div class="fm-actions">${fmButton(s.id,'enrollment',periods[0].start?'Correct enrollment date':'Set enrollment date','outline')}${fmButton(s.id,'milestone','Add milestone')}${isActive(s)?fmButton(s.id,'depart','Record departure','outline'):fmButton(s.id,'reactivate','Reactivate','outline')}${fmButton(s.id,'certificate','Create certificate','')}${fmButton(s.id,'whatsapp','Message guardian','outline')}</div>`;
+        }
+        window.openStudentLifecycle = (id,action='profile')=>{
+            if(!state.isLoggedIntoApp||state.lifecycleBusy||state.restoreBusy)return;
+            const s=byId(id);if(!s)return;const l=lifecycle(s),last=l.periods.at(-1);
+            if(action==='whatsapp'){openMessage(id);return;}
+            if(action==='profile'){openFm('Student educational journey',profileMarkup(s));return;}
+            if(action.startsWith('view-cert:')){const c=l.certificates[Number(action.split(':')[1])];if(!c)return;openFm('Graduation certificate',certificateMarkup(c)+`<div class="fm-actions">${fmButton(id,'profile','Back','outline')}${!c.voidedAt?fmButton(id,'correct-cert:'+action.split(':')[1],'Correct','outline')+fmButton(id,'void-cert:'+action.split(':')[1],'Void','outline'):''}<button class="fm-btn" onclick="printCertificate()">Print / Save PDF</button></div>`);document.getElementById('fm-print').innerHTML=certificateMarkup(c);return;}
+            const dateInput=(name,value=today())=>`<input aria-label="${name==='start'?'Enrollment date':'Date'}" type="date" name="${name}" ${name==='date'?'required':''} max="${today()}" value="${esc(value)}">`;
+            const notesInput=(placeholder)=>`<textarea aria-label="Remarks" name="notes" rows="3" maxlength="1000" placeholder="${placeholder}"></textarea>`;
+            let title='',fields='',submit='Save';
+            if(action==='depart'&&isActive(s)){title='Record student departure';submit='Archive student';fields=`<p class="fm-sub">The last day is inclusive. Your saved attendance and original student ID will be retained.</p>${!last.start?fmField('Original enrollment date (if known)',dateInput('start','')):`<p class="fm-sub">Current period began ${fmt(last.start)}</p>`}${fmField('Last day in your class',dateInput('date'))}${fmField('Departure reason',`<select name="reason" aria-label="Departure reason">${options(departureReasons)}</select>`)}<div id="fm-destination" hidden>${fmField('New teacher / Masjid (optional)','<input name="destination" maxlength="150" placeholder="Name of teacher, class or Masjid">')}<p class="fm-sub">Record only; no other teacher account is created.</p></div>${fmField('Additional remarks',notesInput('Optional departure notes'))}`;}
+            else if(action==='reactivate'&&!isActive(s)){title='Reactivate student';submit='Reactivate student';fields=`<p class="fm-sub">Starts a new period with the same student ID. Return must be after ${fmt(last.end)}.</p>${fmField('Date of return',dateInput('date'))}${fmField('Remarks',notesInput('Optional return notes'))}`;}
+            else if(action==='enrollment'){title='Original enrollment date';fields=`<p class="fm-sub">Enter the actual date if known. Previously saved attendance remains unchanged.</p>${fmField('Enrollment date',dateInput('date',l.periods[0].start||''))}`;}
+            else if(action==='milestone'){title='Add educational milestone';fields=`${fmField('Achievement or event','<input name="notes" required maxlength="180" placeholder="e.g. Completed Qaida">')}${fmField('Achievement date',dateInput('date'))}`;}
+            else if(action==='certificate'||action.startsWith('correct-cert:')){const correcting=action.startsWith('correct-cert:');const index=correcting?Number(action.split(':')[1]):-1;const old=correcting?l.certificates[index]:null;if(correcting&&(!old||old.voidedAt))return;title=correcting?'Correct certificate':'Create certificate';submit=correcting?'Issue corrected certificate':'Issue certificate';const completion=old?.completion||l.periods.filter(p=>p.reason===departureReasons[0]).at(-1)?.end||last.end||today();fields=`<p class="fm-sub">${correcting?'The original will be retained and marked void. A corrected certificate will be issued.':'For graduation or any completed achievement, including active students.'}</p>${correcting?`<input type="hidden" name="index" value="${index}"><input type="hidden" name="previous" value="${esc(old.internalId||old.number)}">`:''}${fmField('Achievement / completion date',`<input type="date" name="completion" required max="${today()}" value="${esc(completion)}">`)}${fmField('Certificate category',`<select name="type">${courseTypes.map(t=>`<option ${t===old?.type?'selected':''}>${esc(t)}</option>`).join('')}</select>`)}<div id="pro-custom">${fmField('Custom achievement title',`<input name="custom" maxlength="120" value="${esc(old?.custom||'')}">`)}</div>${fmField('Additional learning & achievements (optional)',`<textarea name="details" rows="5" maxlength="700" placeholder="Enter each achievement on a separate line">${esc(old?.details||'')}</textarea>`)}<p class="fm-sub">Enter adds a new line. Keep text concise for printing.</p>${signatureValid(proSettings.signature)?'<label class="fm-sub"><input type="checkbox" name="includeSignature"> Include saved signature</label>':'<p class="fm-sub">No signature selected. Upload one in Settings if desired.</p>'}`;}
+            else if(action.startsWith('void-cert:')){const index=Number(action.split(':')[1]),c=l.certificates[index];if(!c||c.voidedAt)return;title='Void certificate';submit='Void certificate';fields=`<p class="fm-sub">This retains the original record and marks it void. It does not delete the certificate.</p><input type="hidden" name="index" value="${index}"><input type="hidden" name="previous" value="${esc(c.internalId||c.number)}">${fmField('Reason','<textarea name="notes" required maxlength="300" rows="3"></textarea>')}`;}
+            else return;
+            openFm(title,`<h3 style="margin-top:0">${esc(s.name)}</h3><form id="fm-form">${fields}<div id="fm-error" class="fm-error" role="alert"></div><div class="fm-actions">${fmButton(id,'profile','Back','outline')}<button class="fm-btn" type="submit">${submit}</button></div></form>`);
+            const form=document.getElementById('fm-form');if(action==='depart')form.reason.addEventListener('change',()=>{document.getElementById('fm-destination').hidden=![departureReasons[1],departureReasons[4]].includes(form.reason.value);});
+            const certAction=action==='certificate'||action.startsWith('correct-cert:');const saveAction=action.startsWith('correct-cert:')?'correct-certificate':action.startsWith('void-cert:')?'void-certificate':action;
+            if(certAction){const syncCustom=()=>{const yes=form.type.value==='Custom Achievement';document.getElementById('pro-custom').hidden=!yes;form.custom.required=yes;};form.type.addEventListener('change',syncCustom);syncCustom();form.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault();});}
+            form.addEventListener('submit',async e=>{e.preventDefault();if(state.lifecycleBusy)return;const values=Object.fromEntries(new FormData(form));const errorBox=document.getElementById('fm-error');if(!navigator.onLine){errorBox.textContent='Connect to the internet to save this change.';return;}if(certAction){values.internalId=crypto.randomUUID();values.signature=values.includeSignature&&signatureValid(proSettings.signature)?proSettings.signature:'';}
+                // Validate locally and again against the current server document, not a stale profile.
+                try{applyLifecycle(s,saveAction,values,today(),state.currentTeacher.name);}catch(err){errorBox.textContent=err.message;return;}
+                state.lifecycleBusy=true;form.querySelectorAll('button').forEach(b=>b.disabled=true);errorBox.textContent='Saving…';
+                try{const ref=studentRef(id),teacher=state.currentTeacher.name,day=today();const updated=await runTransaction(db,async tx=>{const snap=await tx.get(ref);if(!snap.exists())throw Error('Student no longer exists.');const data=snap.data();const next=applyLifecycle(data,saveAction,values,day,teacher);tx.update(ref,{lifecycle:next});return next;});
+                    const index=state.students.findIndex(x=>x.id===id);if(index>=0)state.students[index]={...state.students[index],lifecycle:updated};
+                    logPro(saveAction==='certificate'?'Certificate issued':saveAction==='correct-certificate'?'Certificate corrected':saveAction==='void-certificate'?'Certificate voided':saveAction==='depart'?'Student archived':saveAction==='reactivate'?'Student reactivated':saveAction==='milestone'?'Milestone added':'Enrollment updated',s.name);state.lifecycleBusy=false;render();showToast('Student record saved','check-circle');if(certAction)openStudentLifecycle(id,'view-cert:'+(updated.certificates.length-1));else openStudentLifecycle(id,'profile');
+                }catch(err){errorBox.textContent='Could not save: '+(err.message||'Please retry.');}finally{state.lifecycleBusy=false;form.querySelectorAll('button').forEach(b=>b.disabled=false);}
+            });
+        };
+        document.addEventListener('click',e=>{const b=e.target.closest('[data-fm-action]');if(b)openStudentLifecycle(b.dataset.fmId,b.dataset.fmAction);});
+        window.printCertificate=()=>{if(!document.getElementById('fm-print').innerHTML)return;document.body.classList.add('fm-printing');try{window.print();}finally{document.body.classList.remove('fm-printing');}};
+        window.addEventListener('afterprint',()=>document.body.classList.remove('fm-printing'));
+
+        // v2.2 workspace extensions. Device preferences and activity are deliberately local.
+        const PRO_KEY='faiza-rehman-v22';
+        function readLocal(){try{return JSON.parse(localStorage.getItem(PRO_KEY)||'{}')||{};}catch{return {};}}
+        let proLocal=readLocal(), proSettings={...defaults,...proLocal.settings}, proActivity=Array.isArray(proLocal.activity)?proLocal.activity:[];
+        const media=matchMedia('(prefers-color-scheme: dark)');
+        function themeApply(){document.documentElement.classList.toggle('fm-dark',proSettings.theme==='dark'||(proSettings.theme==='device'&&media.matches));}
+        media.addEventListener('change',themeApply);themeApply();
+        function persistPro(){try{localStorage.setItem(PRO_KEY,JSON.stringify({settings:proSettings,activity:proActivity}));}catch{showToast('Device storage full; settings or history may not persist','alert-circle');}}
+        function logPro(action,detail=''){proActivity.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),action,detail:String(detail).slice(0,250)});proActivity=proActivity.slice(0,1000);persistPro();}
+        const buttonPro=(label,fn,cls='secondary')=>`<button class="fm-btn ${cls}" type="button" onclick="${fn}">${label}</button>`;
+        const proPage=(title,body)=>`<div class="workspace-page p-6"><div class="fm-head"><div><h2>${title}</h2></div>${buttonPro('Home',"setView('dashboard')",'outline')}</div>${body}</div>`;
+        const metric=(name,v)=>`<div class="fm-count"><strong>${esc(v)}</strong><span>${esc(name)}</span></div>`;
+        const percent=v=>v===null?'—':v+'%';
+        const certLabel=c=>c.type==='Custom Achievement'?c.custom:c.type;
+        const reportStudentOptions=()=>state.students.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}${isActive(s)?'':' (archived)'}</option>`).join('');
+        const getAlerts=()=>state.studentsReady&&state.attendanceReady&&state.holidaysReady&&state.leavesReady?alerts(state.students,state.allAttendance,state.holidays,state.leaves,today(),proSettings):[];
+        function alertRows(items){return items.map(({student:s,reasons})=>`<div class="fm-row pro-alert"><div class="pro-row"><strong>${esc(s.name)}</strong>${fmButton(s.id,'whatsapp','Message guardian','outline')}</div>${reasons.map(r=>`<p class="fm-sub">${esc(r)}</p>`).join('')}</div>`).join('')||'<p class="fm-sub">No alerts based on loaded records.</p>';}
+        function backupDue(){return proSettings.backupDays>0&&(!proSettings.lastBackup||Date.now()-Date.parse(proSettings.lastBackup)>=proSettings.backupDays*86400000);}
+        function dashboardPro(){const a=getAlerts();const ready=state.studentsReady&&state.attendanceReady&&state.holidaysReady&&state.leavesReady;return `${backupDue()?`<div class="fm-row pro-row"><div><strong>Backup reminder</strong><p class="fm-sub">${proSettings.lastBackup?'A fresh backup is due.':'No backup download recorded on this device.'}</p></div>${buttonPro('Backup',"setView('backup')")}</div>`:''}<div class="fm-row"><div class="pro-row"><strong>Attention required · ${a.length}</strong>${buttonPro('View alerts',"setView('alerts')",'outline')}</div>${!ready?'<p class="fm-sub">Loading records…</p>':a.length?alertRows(a.slice(0,3)):'<p class="fm-sub">No attention alerts in loaded records.</p>'}</div>`;}
+        window.proSettingsSave=()=>{const f=document.getElementById('pro-settings-form');const fd=new FormData(f);for(const k of ['theme','hijriOffset','absence','extended','low','backupDays']){const v=fd.get(k);proSettings[k]=k==='theme'?v:Number(v);}if(proSettings.extended<proSettings.absence)proSettings.extended=proSettings.absence;persistPro();themeApply();render();showToast('Settings saved','check-circle');};
+        window.proSignatureUpload=async input=>{const file=input.files?.[0];if(!file)return;if(!['image/png','image/jpeg'].includes(file.type)||file.size>5*1024*1024){showToast('Choose a PNG or JPEG under 5 MB','alert-circle');return;}try{const img=await createImageBitmap(file);const canvas=document.createElement('canvas');const scale=Math.min(1,360/img.width,120/img.height);canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close();const value=canvas.toDataURL('image/png');if(!signatureValid(value))throw Error('Image too large');proSettings.signature=value;persistPro();render();showToast('Signature saved on this device','check-circle');}catch{showToast('Could not load signature image','alert-circle');}};
+        window.proRemoveSignature=()=>{proSettings.signature='';persistPro();render();};
+        function settingsMarkup(){const select=(key,values)=>`<select name="${key}">${values.map(([v,l])=>`<option value="${v}" ${String(proSettings[key])===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;const number=(key,min,max)=>`<input type="number" name="${key}" min="${min}" max="${max}" required value="${proSettings[key]}">`;return proPage('Settings',`<div class="fm-row"><form id="pro-settings-form" onsubmit="event.preventDefault();proSettingsSave()">${fmField('Appearance',select('theme',[['device','Follow device'],['light','Light'],['dark','Dark']]))}${fmField('Hijri adjustment (days)',select('hijriOffset',[-2,-1,0,1,2].map(n=>[n,n])))}<p class="fm-sub">Calculated civil Hijri date; adjust for local moon sighting.</p>${fmField('Consecutive absences',number('absence',1,30))}${fmField('Extended absence',number('extended',1,60))}${fmField('Low attendance below (%)',number('low',1,100))}${fmField('Backup reminder',select('backupDays',[[0,'Off'],[1,'Daily'],[7,'Every 7 days'],[30,'Every 30 days']]))}<button class="fm-btn" type="submit">Save settings</button></form></div><div class="fm-row"><h3>Certificate signature</h3><p class="fm-sub">Optional handwritten image. Stored on this device; copies included in newly issued signed certificates are saved with student records and backups. Do not use a sensitive official signature.</p>${signatureValid(proSettings.signature)?`<img class="pro-signature-preview" src="${esc(proSettings.signature)}" alt="Signature preview">${buttonPro('Remove signature','proRemoveSignature()','outline')}`:''}<div class="fm-field"><input type="file" accept="image/png,image/jpeg" onchange="proSignatureUpload(this)"></div></div>`);}
+        let centreQuery='';
+        window.proCertSearch=el=>{centreQuery=el.value;document.getElementById('pro-cert-list').innerHTML=centreList();};
+        function centreList(){const q=centreQuery.toLowerCase().trim();return state.students.flatMap(s=>lifecycle(s).certificates.map((c,i)=>({s,c,i}))).filter(({s,c})=>`${s.name} ${c.student} ${certLabel(c)} ${c.number||''}`.toLowerCase().includes(q)).sort((a,b)=>String(b.c.issued).localeCompare(String(a.c.issued))).map(({s,c,i})=>`<div class="fm-row"><div class="pro-row"><strong>${esc(c.student||s.name)}</strong><span class="fm-tag">${c.voidedAt?'Voided':'Issued'}</span></div><p class="fm-sub">${esc(certLabel(c))} · ${fmt(c.issued)}${c.number?' · '+esc(c.number):''}</p><div class="fm-actions">${fmButton(s.id,'view-cert:'+i,'View / print','outline')}${!c.voidedAt?fmButton(s.id,'correct-cert:'+i,'Correct','outline')+fmButton(s.id,'void-cert:'+i,'Void','outline'):''}</div></div>`).join('')||'<p class="fm-sub">No matching certificates.</p>';}
+        window.proIssueFromCentre=()=>{const id=document.getElementById('pro-issue-student').value;if(id)openStudentLifecycle(id,'certificate');};
+        function centreMarkup(){const all=state.students.flatMap(s=>lifecycle(s).certificates);return proPage('Certificate centre',`<div class="pro-grid">${metric('Issued (including voided)',all.length)}${metric('Issued this year',all.filter(c=>c.issued?.startsWith(today().slice(0,4))).length)}${metric('Voided',all.filter(c=>c.voidedAt).length)}</div><div class="fm-row">${fmField('Choose student',`<select id="pro-issue-student">${reportStudentOptions()}</select>`)}${buttonPro('Create certificate','proIssueFromCentre()')}</div><input class="fm-search" placeholder="Search name or achievement" value="${esc(centreQuery)}" oninput="proCertSearch(this)"><div id="pro-cert-list">${centreList()}</div>`);}
+        const ratings=['Not assessed','Needs improvement','Satisfactory','Good','Very good','Excellent'];
+        window.proReport=()=>{const f=document.getElementById('pro-report-form');const v=Object.fromEntries(new FormData(f)),s=byId(v.student);if(!s||!validDate(v.start)||!validDate(v.end)||v.start>v.end||v.end>today()){showToast('Choose a student and a valid date range through today','alert-circle');return;}const x=stats(s,state.allAttendance,state.holidays,state.leaves,v.start,v.end);const rows=['Quran reading','Tajweed','Memorization','Discipline','Punctuality'].map((n,i)=>[n,v['rating'+i]]).filter(r=>r[1]&&r[1]!=='Not assessed');const markup=`<article class="pro-report"><h2>FAIZA MASJID</h2><p>Individual student performance report</p><hr><h3>${esc(s.name)}</h3><p>${fmt(v.start)} – ${fmt(v.end)}</p><table><tbody>${[['Recorded student days',x.total],['Present',x.P],['Absent',x.A],['Leave',x.L],['Attendance',percent(x.rate)],['Saved class days without a student mark',x.unrecorded]].map(r=>`<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join('')}</tbody></table><p>Attendance = present ÷ (present + absent); leave and holidays excluded. Missing marks are not inferred.</p>${rows.length?`<h3>Teacher assessment</h3><table>${rows.map(r=>`<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}</table>`:''}${v.remarks?.trim()?`<h3>Teacher remarks</h3><p>${esc(v.remarks)}</p>`:''}<hr><p>Hafiz Rehman Ali · Class teacher</p></article>`;openProPrint('Student performance report',markup);};
+        function reportsProMarkup(){if(!state.studentsReady||!state.attendanceReady||!state.holidaysReady||!state.leavesReady)return proPage('Individual performance report','<p>Loading records…</p>');return proPage('Individual performance report',`<div class="fm-row"><p class="fm-sub">Attendance is calculated from saved records. Assessments are optional and entered for this report only; save a PDF to retain them.</p><form id="pro-report-form" onsubmit="event.preventDefault();proReport()">${fmField('Student',`<select name="student">${reportStudentOptions()}</select>`)}${fmField('From',`<input type="date" name="start" required value="${today().slice(0,7)}-01">`)}${fmField('To',`<input type="date" name="end" required value="${today()}">`)}${['Quran reading','Tajweed','Memorization','Discipline','Punctuality'].map((n,i)=>fmField(n,`<select name="rating${i}">${options(ratings)}</select>`)).join('')}${fmField('Teacher remarks (optional)','<textarea name="remarks" rows="4" maxlength="1500"></textarea>')}<button class="fm-btn" type="submit">Generate report</button></form></div>`);}
+        function openProPrint(title,markup){openFm(title,markup+`<div class="fm-actions">${buttonPro('Print / Save PDF','printCertificate()','')}</div>`);document.getElementById('fm-print').innerHTML=markup;}
+        let proYear=today().slice(0,4);window.proYearChange=v=>{if(/^\d{4}$/.test(v)&&v>=1900&&v<=today().slice(0,4)){proYear=v;render();}};
+        function annualData(){return yearly(state.students,state.allAttendance,state.holidays,state.leaves,proYear,today());}
+        function annualMarkup(x){return `<article class="pro-report"><h2>FAIZA MASJID</h2><p>Annual teaching report · ${proYear}</p><div class="pro-grid">${[['Students taught',x.roster],['Known new admissions',x.admissions],['Unknown initial enrollment dates',x.unknown],['Graduations',x.departures['Graduated / Completed studies']||0],['Certificates issued',x.issued],['Voided certificates',x.voided],['Recorded teaching days',x.days],['Calendar days of planned holidays',x.holidayDays],['Attendance',percent(x.rate)]].map(r=>metric(...r)).join('')}</div><h3>Departure reasons (events)</h3><table>${Object.entries(x.departures).map(([k,v])=>`<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join('')||'<tr><td>No recorded departures.</td></tr>'}</table><h3>Monthly attendance</h3><table><thead><tr><th>Month</th><th>Present</th><th>Absent</th><th>Leave</th><th>Rate</th></tr></thead><tbody>${x.months.map(m=>`<tr><td>${m.month}</td><td>${m.P}</td><td>${m.A}</td><td>${m.L}</td><td>${percent(m.rate)}${m.rate!==null?`<div class="pro-year-bar"><span style="width:${m.rate}%"></span></div>`:''}</td></tr>`).join('')}</tbody></table><p>Weighted attendance = present ÷ (present + absent). Holidays and leave excluded. Students with unknown enrollment dates may be included based on their recorded periods; counts are not an exact historic census.</p><p>Hafiz Rehman Ali · Class teacher</p></article>`;}
+        window.proAnnualPrint=()=>openProPrint('Annual teaching report',annualMarkup(annualData()));
+        window.proAnnualExcel=async()=>{try{const x=annualData(),w=new ExcelJS.Workbook(),a=w.addWorksheet('Summary'),m=w.addWorksheet('Monthly attendance');a.addRows([['Faiza Masjid annual teaching report',proYear],['Students taught',x.roster],['Known admissions',x.admissions],['Unknown initial enrollment',x.unknown],['Certificates issued',x.issued],['Voided',x.voided],['Recorded teaching days',x.days],['Holiday calendar days',x.holidayDays],['Attendance',percent(x.rate)],['Departure reasons','Events'],...Object.entries(x.departures)]);m.addRows([['Month','Present','Absent','Leave','Attendance'],...x.months.map(r=>[r.month,r.P,r.A,r.L,percent(r.rate)])]);for(const sh of [a,m]){sh.columns.forEach((c,i)=>c.width=i===0?42:18);sh.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};sh.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF174D3C'}};}const buf=await w.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const link=document.createElement('a');link.href=url;link.download=`Faiza-annual-${proYear}.xlsx`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){showToast('Excel export failed','alert-circle');}};
+        function annualPage(){if(!state.studentsReady||!state.attendanceReady||!state.holidaysReady||!state.leavesReady)return proPage('Annual teaching report','<p>Loading records…</p>');return proPage('Annual teaching report',`<div class="fm-row">${fmField('Year',`<input type="number" min="1900" max="${today().slice(0,4)}" value="${proYear}" onchange="proYearChange(this.value)">`)}<div class="fm-actions">${buttonPro('Print / PDF','proAnnualPrint()')}${buttonPro('Download Excel','proAnnualExcel()')}</div></div>${annualMarkup(annualData())}`);}
+        const messageKinds=['Student absence','Repeated absence','Graduation congratulations','Class holiday','Performance update'];
+        function messageText(s,kind,lang){const n=s.name;const en=[`${n} was absent from Quran class. Kindly let me know the reason.`,`${n} has missed several Quran classes. Kindly update me so we can support continuity in studies.`,`Alhamdulillah, congratulations on ${n}'s achievement at Faiza Masjid. May Allah bless this knowledge.`,`Please note that Quran class will be closed on [date] and resume on [date].`,`I would like to share an update about ${n}'s educational progress. Please contact me at your convenience.`];const ur=[`${n} قرآن کلاس میں غیر حاضر تھے۔ براہِ کرم غیر حاضری کی وجہ بتا دیں۔`,`${n} کئی دن سے قرآن کلاس میں غیر حاضر ہیں۔ براہِ کرم ان کی صورتحال سے آگاہ کریں۔`,`الحمدللہ، ${n} کی کامیابی پر مبارک باد۔ اللہ تعالیٰ ان کے علم میں برکت عطا فرمائے۔`,`قرآن کلاس [تاریخ] کو بند رہے گی اور [تاریخ] سے دوبارہ شروع ہوگی۔`,`${n} کی تعلیمی پیش رفت کے بارے میں بات کرنا چاہتا ہوں۔ براہِ کرم رابطہ کریں۔`];const i=messageKinds.indexOf(kind);return lang==='Urdu'?`السلام علیکم،\n\n${ur[i]}\n\nجزاک اللہ خیر\nحافظ رحمان علی`:`Assalamu Alaikum,\n\n${en[i]}\n\nJazakAllah Khair.\nHafiz Rehman Ali\nFaiza Masjid`;}
+        window.proMessageRefresh=()=>{const f=document.getElementById('pro-msg-form'),s=byId(f.student.value);if(s){f.message.value=messageText(s,f.kind.value,f.lang.value);f.phone.value=s.contactNo||'';}};
+        window.proWhatsApp=()=>{const f=document.getElementById('pro-msg-form'),phone=phonePK(f.phone.value);if(!phone||!f.message.value.trim()){showToast('Enter a valid phone and message','alert-circle');return;}window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(f.message.value),'_blank','noopener,noreferrer');logPro('WhatsApp message prepared',byId(f.student.value)?.name||'');};
+        window.proCopyMessage=async()=>{try{await navigator.clipboard.writeText(document.getElementById('pro-msg-form').message.value);showToast('Message copied','check-circle');}catch{showToast('Select and copy the text manually','info');}};
+        function messageForm(id){return `<form id="pro-msg-form" onsubmit="event.preventDefault();proWhatsApp()">${fmField('Student',`<select name="student" onchange="proMessageRefresh()">${reportStudentOptions()}</select>`)}${fmField('Template',`<select name="kind" onchange="proMessageRefresh()">${options(messageKinds)}</select>`)}${fmField('Language',`<select name="lang" onchange="proMessageRefresh()">${options(['English','Urdu'])}</select>`)}${fmField('Guardian phone','<input name="phone" type="tel">')}${fmField('Message','<textarea name="message" rows="8" required></textarea>')}<div class="fm-actions"><button class="fm-btn" type="submit">Open WhatsApp</button>${buttonPro('Copy','proCopyMessage()','outline')}</div><p class="fm-sub">Review details and send manually. No automatic messages.</p></form>`;}
+        function openMessage(id){openFm('Guardian communication',messageForm(id));const f=document.getElementById('pro-msg-form');if(id)f.student.value=id;proMessageRefresh();}
+        function activityMarkup(){return proPage('Activity history',`<p class="fm-sub">This device only · up to 1,000 recent actions since v2.2. Not an audit log. Included in JSON backups.</p>${proActivity.map(a=>`<div class="fm-row"><strong>${esc(a.action)}</strong><p class="fm-sub">${esc(a.detail)} · ${esc(new Date(a.at).toLocaleString())}</p></div>`).join('')||'<p class="fm-sub">No activity recorded yet.</p>'}`);}
 
         window.onload = () => { initAuth(); render(); };
     </script>

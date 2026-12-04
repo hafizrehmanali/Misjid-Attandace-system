@@ -1,37 +1,18 @@
-# Changelog
+# v2.2.1 — login hotfix
 
-## v2.0.0 Preview — 11 November 2026
+- Fix dashboard date string incorrectly called as a function after login.
+- Preserve all v2.2 features and existing authentication/data configuration.
+- Chromium mock-data login and navigation smoke test passed.
 
-### Dashboard and UX
-- Replaced the original dashboard layout with a clearer emerald/forest visual design.
-- Added responsive two/four-column statistics and quick action cards.
-- Added current day saved attendance indicators and last five saved register summaries.
-- Added a pinned navigation bar to quickly move between the main sections.
-- Improved wide-screen layout while preserving usable phone spacing.
-- Updated designer signature to HR Apex Studio.
+# v2.2 — Professional Teaching Management Edition
 
-### Workflow and reliability
-- Fixed search losing focus when the view rerenders.
-- Date initialization now uses local device dates to avoid early-morning UTC date mismatch.
-- Corrected weekly range month on weeks that span two months.
-- The attendance save bar remains available at the bottom of its screen.
-- Bundled Tailwind CSS rather than relying on the remote development CDN at runtime.
+Additive upgrade of the uploaded v2.1 project.
 
-### Backup and restore
-- Backups now include format version, teacher ID and export timestamp.
-- Download filenames include the teacher ID and export date.
-- Added JSON backup validation and compatibility with the original archive format.
-- Added restore review before writes and requires explicit confirmation.
-- Restores use Firestore transactions to insert missing records without overwriting existing records.
-- Restore progress includes totals of added, already-existing, and failed records.
-- Prevented logout/navigation away from the restore screen during an active restore.
-
-### Compatibility
-- Kept both teacher configurations and collection mapping intact.
-- Kept attendance default status as Present.
-- Kept all existing Firestore document paths and existing functionality.
-
-### Verification
-- Static JavaScript syntax check passed.
-- Browser smoke tests and mock restoration tests passed.
-- Real Firebase has not been accessed or modified by this development process.
+- Certificate category and optional multiline additional achievements are independent. Custom Achievement category; Enter in the textarea creates a new line. Active or archived students may receive achievement certificates for a date in an enrollment period. New certificates have hidden internal references only, no printed numbering. Legacy certificates retain their original format and number.
+- Certificate centre with search, issuance, reprinting, corrections (void old and issue replacement), and void reasons. Existing records remain in the same student document.
+- Individual attendance/performance reports with optional manual ratings, remarks and print/PDF.
+- Dashboard alerts for consecutive recorded absence, extended absence, monthly attendance and ended approved leave. Thresholds adjustable.
+- Annual teaching reports with departure breakdown, certificate counts, holiday calendar days, monthly attendance, print/PDF and Excel download.
+- Device-local backup reminders, bilingual editable WhatsApp templates, activity history, calculated Hijri date with adjustment, theme settings, and optional signature image.
+- No new student registration numbers or printed certificate numbers. Original roll fields, Firebase IDs, authentication, configuration, collections and attendance behavior remain.
+- Unit and syntax checks passed; browser navigation blocked by environment policy, so integrated browser, print, Excel, and real Firebase testing are not verified.

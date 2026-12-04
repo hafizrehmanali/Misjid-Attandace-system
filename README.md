@@ -1,58 +1,29 @@
-# Faiza Masjid Attendance — v2.0 Preview
+# Faiza Masjid Attendance v2.2.1
 
-An improved, responsive version of the existing Faiza Masjid teacher attendance website. Prepared by **HR Apex Studio**.
+Private single-teacher workspace for Hafiz Rehman Ali. This is an additive upgrade of the supplied v2.1 ZIP, not a new Firebase project. No database or deployment was accessed during development. Keep index.html and assets together. Original v2.1 ZIP is unchanged.
 
-## What changed
+## New features
 
-- New responsive dashboard (phone and desktop), with quick attendance action, class totals, today's saved attendance counts, recent attendance average and a five-session timeline.
-- Navigation bar for Home, Attendance, Students, Reports and Backup.
-- Improved student/contact/attendance search input: typing now retains keyboard focus and cursor position.
-- Updated date defaults to use the device's local date rather than UTC.
-- Fixed the end-of-week month label for weeks that cross months.
-- Added dated, versioned JSON backups while keeping the existing array structure and document IDs.
-- Added **Restore missing records** with a file preview, teacher check, user confirmation, progress and results.
-- Bundled an optimized Tailwind stylesheet locally (`assets/tailwind.css`) instead of loading the Tailwind runtime from a CDN.
+- **Certificate centre:** choose a student (active or archived), select a certificate category and achievement date, optionally enter a custom achievement title, and enter separate additional achievements on multiple lines. Enter in the multiline input does not submit. Use Issue certificate intentionally. New certificates retain an internal UUID for corrections but no visible certificate number. Old certificates retain their original number and original rendering. Correct creates a replacement and marks the original void; Void retains the old certificate with a reason and a void label. Certificates can be reopened through the centre or Journey. Use Print / Save PDF in the browser. Keep optional details concise to fit a single page; unusually long text may require adjusting print scale or multiple pages.
+- **Student reports:** select a student and date range; optionally provide ratings and teacher remarks. These assessments are temporary report inputs, not stored as a separate assessment database. Print/save a PDF if you wish to keep them. Attendance percentage = present / (present + absent); holidays and leave are excluded. Missing marks are not inferred. Historical saved marks are counted even where a later-defined enrollment date would exclude them.
+- **Attendance alerts:** default 3 consecutive recorded absences, extended at 7, monthly attendance below 75%, and approved leave ended without a later recorded mark. Only currently active students are considered. Holidays and approved leave are excluded from absence calculations, and missing marks are not treated as absence. A missing mark or leave breaks the streak. Thresholds in Settings. These are internal alerts, not automated notifications.
+- **Annual report:** selected Gregorian year, distinct students with overlapping enrollment or saved attendance, known first enrollments, unknown initial enrollment dates, departure event counts, issued/voided certificates, recorded teaching days, distinct calendar days of planned holidays, and weighted attendance. Months without data have no percentage. Unknown historic enrollment dates limit roster accuracy; report labels this. Print/PDF or Excel.
+- **WhatsApp templates:** English/Urdu, editable, guardian number prefilled. Open WhatsApp or copy message. No automatic sending, no bulk delivery; check holiday date placeholders and recipient before sending. Local phone normalization supports Pakistan numbers and international digits.
+- **Settings:** light/dark/device theme, calculated civil Hijri date with ±2-day correction, alert thresholds, backup reminder frequency, optional PNG/JPEG signature. A signature is saved locally after image resizing and can be included per certificate. The signed certificate stores its own image snapshot in the student document, so later signature changes do not change old certificates. Do not use a sensitive official signature; the existing Firebase access model is unchanged and signed certificates/backups contain the image. Large numbers of signatures in one student record may hit Firestore's existing document size limit; a failed transaction is reported without overwriting previous data.
+- **Activity:** device-local recent 1,000 actions, starting at v2.2, including confirmed student/attendance/leave/holiday/lifecycle operations, certificate corrections, backup requests/restores and opening prepared WhatsApp messages. Not a forensic audit log or cross-device sync. Preferences, last backup reminder, and signature upload are local to this browser/origin. Backup reminders appear when the app is open, not as background notifications. A download is recorded when requested, not when the operating system confirms the file is saved.
 
-## Unchanged on purpose
+## Compatibility
 
-- Both configured teacher accounts and their existing PIN behavior.
-- Your original Firebase project, application ID, Firestore collection names and document formats.
-- Attendance defaults to **Present**, exactly as before.
-- Existing enrollment, weekly register, Excel export, calling desk, leave planner and class holiday functions.
+No migration on launch. Firebase config, authentication, app ID and four collection names unchanged. Existing roll-number fields remain because they are part of the existing register; no new registration/serial schemes. Existing student and attendance IDs remain. Lifecycle changes use original student documents and transactions; no new Firestore collections. Existing leave planner, holiday management, daily/weekly/monthly attendance, contact log and Excel register remain. No second teacher account.
 
-## Run or deploy
+Backup version 4 retains the original four arrays and includes the device settings (except uploaded signature) and activity log. Signed certificate snapshots are included in students. Old backups remain accepted. Restore inserts missing cloud documents only, never overwrites existing student/attendance documents; therefore it does not restore missing fields in an existing document. Device activity is merged by ID after restore; settings are exported for reference, not automatically applied. No live database writes occurred. Keep v2.1 and a current JSON backup. Avoid writing through an older version after issuing v2.2 certificates or new metadata; older versions do not understand new certificate records or void status. A separate website with unchanged config still points to the same live database.
 
-1. Keep `index.html` and the `assets` folder together at the root of the website.
-2. For Netlify, upload this folder as a **separate test site**, or commit these files to a test branch and deploy it separately. No build command is needed; the publish directory is the root folder.
-3. Open the site in a connected browser, sign into your normal teacher account and verify the dashboard, register and exports. The existing Firebase project remains configured.
-4. Only replace your production Netlify deployment once you're happy with the result.
+## Verification
 
-The site loads Firebase, Lucide icons and ExcelJS from external services, so the first connected run still requires internet access. The included Tailwind layout styles are local.
+Node syntax checks on the inline module and both local modules passed. Unit checks passed for independent category/details, no new printed number, custom achievement, correction/void, holiday and leave exclusions, attendance rate, alert logic, annual counts, phone normalization and Hijri formatting. Exact comparison against v2.1 verified unchanged Firebase config, app ID, teacher mapping, auth/login and Tailwind stylesheet. Browser navigation was blocked by environment policy, so end-to-end browser operation, actual print/PDF, real Excel download and live Firebase rules/connectivity were not verified. This is a candidate release pending those checks, not a fully browser-tested release.
 
-## Backup and safe restore
+See CHANGELOG.md. README-v2.1-reference.md is the original v2.1 reference for existing functionality.
 
-- Open **Backup**, then select **Download JSON backup**. Store this file somewhere you control.
-- To restore, open **Backup**, choose an old or v2 JSON backup, review the teacher and record counts, then select **Restore missing records** and confirm.
-- The tool compares document IDs against the Firebase server. **It inserts only missing records. It never replaces existing records.** A missing document is written with its original ID; documents already present are skipped.
-- A file for the other teacher is rejected. Restores require an internet connection and should not be interrupted.
-- Limits: 30 MB JSON file and up to 25,000 records per category. These are protection limits, not a recommended database size.
-- A JSON backup captures the currently loaded class data. Confirm the app has finished syncing before downloading.
-- **Important:** The restore process makes real writes to the connected Firebase database after you explicitly confirm. Do not test it against production unless you actually want to restore missing records.
+## v2.2.1 login hotfix
 
-## Compatibility and testing
-
-The application remains a plain static web application; there is no Node.js server to set up.
-
-- Syntax checked with Node.js.
-- Tested in a headless Chromium browser using **fictional local records**, without accessing your live Firebase database.
-- Tested navigation and live search input focus.
-- Tested old-format backup preview, restoring a missing record, skipping an existing record and rejecting a backup belonging to the other teacher.
-- **Not verified:** live Firebase rules, network performance, real-data restore, or your deployed Netlify URL.
-
-## Files
-
-- `index.html` — app, Firebase integration and UI logic.
-- `assets/tailwind.css` — precompiled responsive styles.
-- `CHANGELOG.md` — detailed upgrade notes.
-
-Do not upload the Visual Studio `.vs` folder from the previous archive; it is not necessary to host this site.
+Fixed a dashboard rendering error immediately after successful login: the dashboard already defines `today` as a date string, so the Hijri formatter now receives that string instead of calling it as a function. Firebase configuration, teacher mapping, login, assets and database paths are unchanged. Chromium smoke test with mocked Firebase and fictional data: valid login and navigation across all 17 workspace views completed without page errors. Real Firebase authentication/connectivity, saves, printing and exports were not exercised.
