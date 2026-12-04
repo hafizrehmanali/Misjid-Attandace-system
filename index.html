@@ -3,16 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Masjid Attendance - Hafiz Rehman Ali</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <title>Faiza Masjid • Attendance Portal v2.0</title>
+    <meta name="theme-color" content="#102e29">
+    <meta name="description" content="Teacher attendance workspace for Faiza Masjid.">
+    <link rel="stylesheet" href="./assets/tailwind.css">
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
     <!-- ExcelJS for Styled Professional Excel Export -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
         body { 
-            font-family: 'Inter', sans-serif; 
+            font-family: 'DM Sans', sans-serif; 
             overscroll-behavior-y: contain;
         }
         .tap-highlight-none { -webkit-tap-highlight-color: transparent; }
@@ -29,13 +31,63 @@
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+
+        :root { color-scheme: light; --pine:#153d32; --deep:#0e2c27; --accent:#0e8a65; --paper:#f6f8f6; }
+        * { -webkit-tap-highlight-color: transparent; }
+        html, body { height:100%; }
+        body { background: #e9efeb; }
+        #app { height:100dvh; max-width:1180px; box-shadow: 0 18px 65px rgba(9,40,32,.1); }
+        #main-content { min-height:0; background:var(--paper); }
+        #view-container { min-height:100%; }
+        #view-container input, #view-container select { min-width:0; }
+        .dashboard-title, .page-title { font-family:'Manrope',sans-serif; letter-spacing:-.045em; }
+        .panel { background:white; border:1px solid #e7efea; border-radius:26px; box-shadow:0 7px 22px rgba(16,62,47,.035); }
+        .dashboard-shell { max-width:1040px; margin:0 auto; padding:24px 18px 42px; }
+        .hero { background:linear-gradient(130deg,#13382e 0%,#0f6249 70%,#118362 100%); border-radius:30px; color:white; padding:26px; position:relative; overflow:hidden; }
+        .hero:after { content:''; position:absolute; width:290px; height:290px; right:-100px; top:-165px; border:1px solid rgba(255,255,255,.16); border-radius:50%; box-shadow:0 0 0 42px rgba(255,255,255,.025),0 0 0 90px rgba(255,255,255,.025); pointer-events:none; }
+        .hero-meta { color:#b5e3d1; font-weight:700; font-size:11px; letter-spacing:.12em; text-transform:uppercase; }
+        .hero-button { background:white; color:#15543f; padding:13px 18px; border-radius:15px; font-size:13px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; gap:9px; box-shadow:0 8px 19px rgba(2,28,20,.13); }
+        .stat-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+        .stat-card { background:white; border:1px solid #e2ede6; border-radius:22px; padding:18px; }
+        .stat-value { font-family:'Manrope',sans-serif; font-size:27px; line-height:1.1; letter-spacing:-.04em; font-weight:800; }
+        .stat-label { margin-top:6px; font-size:11px; color:#748a80; font-weight:700; }
+        .dash-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+        .dash-action { display:flex; align-items:center; text-align:left; gap:13px; padding:15px; background:white; border:1px solid #e4eee8; border-radius:19px; transition:transform .15s, border-color .15s, box-shadow .15s; }
+        .dash-action:active { transform:scale(.98); }
+        .dash-action:hover { border-color:#aedbc7; box-shadow:0 8px 24px rgba(17,93,66,.07); }
+        .dash-action-icon { width:39px; height:39px; display:flex; align-items:center; justify-content:center; border-radius:13px; background:#eaf6ef; color:#167452; flex-shrink:0; }
+        .dash-action-title { font-weight:800; font-size:12px; color:#1a3b30; }
+        .dash-action-sub { font-weight:500; color:#7b8f85; font-size:10px; margin-top:2px; }
+        .session-bar { height:6px; border-radius:999px; overflow:hidden; background:#edf1ef; }
+        .session-bar-fill { height:100%; border-radius:999px; background:#19a77a; }
+        .workspace-nav { padding:8px 12px max(9px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:repeat(5,1fr); border-top:1px solid #e1eae4; background:rgba(255,255,255,.98); z-index:55; box-shadow:0 -6px 22px rgba(15,53,38,.03); }
+        .nav-item { display:flex; flex-direction:column; align-items:center; gap:4px; border-radius:13px; padding:7px 2px; color:#7d948a; font-size:9px; font-weight:800; }
+        .nav-item.active { color:#147952; background:#edf8f1; }
+        .nav-item i { width:19px; height:19px; }
+        .workspace-page { max-width:980px; margin:0 auto; }
+        .login-scene { background:radial-gradient(circle at 80% 10%, #1b8a65 0%, transparent 38%),linear-gradient(145deg,#0a3028 10%,#135a44 80%); }
+        .restore-progress { width:100%; height:8px; overflow:hidden; border-radius:999px; background:#d9e8df; }
+        .restore-progress > div { height:100%; background:#0d956e; transition:width .18s; }
+        .subtle-badge { border:1px solid #dbeae1; background:#f0f8f3; color:#197653; padding:7px 10px; border-radius:12px; font-size:10px; font-weight:800; }
+        .attendance-save-bar { width:100%; max-width:1180px; }
+        #toast { bottom:90px; max-width:min(90vw,430px); }
+        @media (min-width:700px) {
+            .dashboard-shell { padding:32px 38px 52px; }
+            .hero { padding:34px 40px; }
+            .stat-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+            .dash-actions { grid-template-columns:repeat(4,minmax(0,1fr)); }
+            .workspace-nav { max-width:1180px; margin:0 auto; grid-template-columns:repeat(5,105px); justify-content:center; }
+            .workspace-page { padding:30px !important; }
+        }
+        @media (max-width:420px) { .dash-action { gap:9px; padding:12px; } .dash-action-icon { width:34px; height:34px; } }
+        @media (prefers-reduced-motion:reduce) { *, *:before, *:after { scroll-behavior:auto !important; transition-duration:0.01ms !important; animation-duration:0.01ms !important; } }
     </style>
 </head>
-<body class="bg-slate-100 text-slate-900">
-    <div id="app" class="max-w-lg mx-auto min-h-screen bg-white shadow-2xl border-x border-slate-200 relative flex flex-col">
+<body class="text-slate-900">
+    <div id="app" class="mx-auto bg-white border-x border-slate-200 relative flex flex-col">
         
         <!-- Connectivity Status Bar -->
-        <div id="status-bar" class="bg-slate-900 text-[10px] text-white px-4 py-1 flex justify-between items-center z-50">
+        <div id="status-bar" class="bg-[#0d2d26] text-[10px] text-white px-4 py-2 flex justify-between items-center z-50">
             <span id="top-bar-title" class="font-bold opacity-70 uppercase tracking-widest">Faiza Masjid Portal</span>
             <div id="network-status" class="flex items-center gap-1.5">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -51,9 +103,10 @@
         </div>
 
         <!-- Main Content Area -->
-        <div id="main-content" class="hidden flex-1 overflow-y-auto pb-6">
+        <div id="main-content" class="hidden flex-1 overflow-y-auto">
             <div id="view-container"></div>
         </div>
+        <nav id="bottom-nav" class="workspace-nav hidden" aria-label="Main navigation"></nav>
 
         <!-- In-App Calling Desk Confirmation Modal -->
         <div id="call-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[250] flex items-center justify-center p-6 hidden opacity-0 transition-opacity duration-300">
@@ -100,7 +153,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot, addDoc, deleteDoc, updateDoc, enableNetwork, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot, addDoc, deleteDoc, updateDoc, runTransaction, enableNetwork, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // --- OFFICIAL FIREBASE CONFIG ---
         const firebaseConfig = {
@@ -125,6 +178,12 @@
                 console.warn("The current browser does not support offline data persistence.");
             }
         });
+
+        // Local dates avoid a UTC date flip for early-morning sessions.
+        function localDateString(date = new Date()) {
+            const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+            return d.toISOString().slice(0, 10);
+        }
 
         // Helper to get current week's Monday
         function getMonday(d) {
@@ -173,13 +232,16 @@
             allAttendance: [],
             holidays: [],
             leaves: [],
-            selectedDate: new Date().toISOString().split('T')[0],
-            selectedReportMonth: new Date().toISOString().slice(0, 7),
-            selectedWeekStart: getMonday(new Date()).toISOString().split('T')[0],
+            selectedDate: localDateString(),
+            selectedReportMonth: localDateString().slice(0, 7),
+            selectedWeekStart: localDateString(getMonday(new Date())),
             currentDayAttendance: {},
             currentDayReasons: {},
             searchQuery: '',
-            editingStudent: null
+            editingStudent: null,
+            restorePreview: null,
+            restoreBusy: false,
+            restoreProgress: { processed: 0, total: 0, added: 0, skipped: 0, errors: [] }
         };
 
         // Active Firestore unsubscription handlers
@@ -340,6 +402,7 @@
         };
 
         window.handleLogout = () => {
+            if (state.restoreBusy) return showToast('Finish restore before logging out', 'info');
             stopListeners();
             state.isLoggedIntoApp = false;
             state.currentTeacher = null;
@@ -350,6 +413,8 @@
             state.currentDayAttendance = {};
             state.currentDayReasons = {};
             state.editingStudent = null;
+            state.restorePreview = null;
+            state.restoreBusy = false;
             state.view = 'login';
 
             const topTitle = document.getElementById('top-bar-title');
@@ -360,6 +425,7 @@
         };
 
         window.setView = (viewName) => {
+            if (state.restoreBusy && viewName !== 'backup') return showToast('Restore in progress', 'info');
             if (!state.isLoggedIntoApp && viewName !== 'login') return;
             state.view = viewName;
             state.searchQuery = '';
@@ -371,8 +437,14 @@
         };
 
         window.handleSearch = (e) => {
+            const caret = e.target.selectionStart;
             state.searchQuery = e.target.value.toLowerCase();
             render();
+            const input = document.getElementById('student-search');
+            if (input) {
+                input.focus();
+                input.setSelectionRange(caret, caret);
+            }
         };
 
         window.addStudent = async () => {
@@ -506,6 +578,11 @@
                 await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', cols.leaves, id));
                 showToast("Leave Record Deleted", "trash-2");
             }
+        };
+
+        window.openTodayAttendance = () => {
+            state.selectedDate = localDateString();
+            setView('mark-attendance');
         };
 
         window.updateDate = (val) => {
@@ -911,21 +988,123 @@
             }
         };
 
+        // Backup v2 keeps the original arrays and document IDs, plus metadata.
         window.downloadBackup = () => {
-            if (!state.currentTeacher) return;
-            const data = { 
+            if (!state.currentTeacher || state.restoreBusy) return;
+            const data = {
+                format: 'faiza-masjid-backup',
+                version: 2,
                 teacher: state.currentTeacher.name,
-                students: state.students, 
-                attendance: state.allAttendance, 
-                holidays: state.holidays, 
-                leaves: state.leaves 
+                teacherId: state.currentTeacher.id,
+                exportedAt: new Date().toISOString(),
+                students: state.students,
+                attendance: state.allAttendance,
+                holidays: state.holidays,
+                leaves: state.leaves
             };
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = url; 
-            a.download = `${state.currentTeacher.id}_masjid_database_backup.json`; 
+            a.href = url;
+            a.download = `${state.currentTeacher.id}_masjid_backup_${localDateString()}.json`;
+            document.body.appendChild(a);
             a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('Backup file downloaded', 'download');
+        };
+
+        const BACKUP_KEYS = ['students', 'attendance', 'holidays', 'leaves'];
+        function validateRestoreFile(payload) {
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid JSON backup format.');
+            if (payload.teacher !== state.currentTeacher.name || (payload.teacherId && payload.teacherId !== state.currentTeacher.id)) {
+                throw new Error('This backup belongs to a different teacher. Switch workspaces to restore it.');
+            }
+            const counts = {};
+            for (const key of BACKUP_KEYS) {
+                if (!Array.isArray(payload[key])) throw new Error(`Missing ${key} records in backup.`);
+                if (payload[key].length > 25000) throw new Error(`${key} exceeds the safe 25,000-record import limit.`);
+                const seen = new Set();
+                for (const record of payload[key]) {
+                    const id = key === 'attendance' ? record?.date : record?.id;
+                    if (!record || typeof record !== 'object' || Array.isArray(record) ||
+                        typeof id !== 'string' || !id || id === '.' || id === '..' || id.includes('/') || id.length > 1400 || seen.has(id)) {
+                        throw new Error(`Invalid or duplicate ID in ${key}.`);
+                    }
+                    seen.add(id);
+                }
+                counts[key] = payload[key].length;
+            }
+            return counts;
+        }
+
+        window.previewBackupRestore = async (input) => {
+            if (state.restoreBusy || !state.currentTeacher) return;
+            state.restorePreview = null;
+            const file = input.files?.[0];
+            if (!file) { render(); return; }
+            if (file.size > 30 * 1024 * 1024) { showToast('Backup exceeds 30 MB file limit', 'alert-circle'); render(); return; }
+            try {
+                const data = JSON.parse(await file.text());
+                const counts = validateRestoreFile(data);
+                state.restorePreview = { filename: file.name, data, counts };
+                render();
+            } catch (error) {
+                showToast(error.message || 'Invalid backup file', 'alert-circle');
+                render();
+            }
+        };
+
+        window.cancelRestorePreview = () => {
+            if (state.restoreBusy) return;
+            state.restorePreview = null;
+            render();
+        };
+
+        // A transaction only inserts when the server confirms the ID is absent.
+        // Existing records are never overwritten by Restore Missing Records.
+        window.confirmBackupRestore = async () => {
+            if (!state.restorePreview || !state.currentTeacher || state.restoreBusy) return;
+            if (!navigator.onLine) return showToast('Connect to internet before restoring', 'wifi-off');
+            const expectedTeacher = state.currentTeacher;
+            const payload = state.restorePreview.data;
+            try { validateRestoreFile(payload); } catch (error) { return showToast(error.message, 'alert-circle'); }
+            const total = BACKUP_KEYS.reduce((n, key) => n + payload[key].length, 0);
+            const approved = window.confirm(`Restore ${total} records to ${expectedTeacher.name}?\n\nOnly missing records will be inserted. Existing cloud records will NOT be changed.\n\nThis may take time for large backups.`);
+            if (!approved) return;
+            state.restoreBusy = true;
+            state.restoreProgress = { processed: 0, total, added: 0, skipped: 0, errors: [] };
+            render();
+            outer: for (const key of BACKUP_KEYS) {
+                for (const item of payload[key]) {
+                    if (state.currentTeacher !== expectedTeacher) break outer;
+                    const id = key === 'attendance' ? item.date : item.id;
+                    const { id: ignoredId, ...data } = item;
+                    const documentRef = doc(db, 'artifacts', appId, 'public', 'data', expectedTeacher.collections[key], id);
+                    try {
+                        const wasAdded = await runTransaction(db, async tx => {
+                            const existing = await tx.get(documentRef);
+                            if (existing.exists()) return false;
+                            tx.set(documentRef, data);
+                            return true;
+                        });
+                        if (wasAdded) state.restoreProgress.added++;
+                        else state.restoreProgress.skipped++;
+                    } catch (error) {
+                        state.restoreProgress.errors.push(`${key}/${id}: ${error.code || error.message || 'Unknown error'}`);
+                    }
+                    state.restoreProgress.processed++;
+                    const counter = document.getElementById('restore-progress-text');
+                    if (counter) counter.textContent = `Checked ${state.restoreProgress.processed} / ${total} records`;
+                    const bar = document.getElementById('restore-progress-bar');
+                    if (bar) bar.style.width = `${total ? state.restoreProgress.processed / total * 100 : 100}%`;
+                }
+            }
+            state.restoreBusy = false;
+            state.restorePreview = null;
+            render();
+            if (state.restoreProgress.errors.length) showToast('Restore finished with some errors; review details', 'alert-circle');
+            else showToast(`Restore complete: ${state.restoreProgress.added} added, ${state.restoreProgress.skipped} already exist`, 'check-circle');
         };
 
         function showToast(msg, icon = "info") {
@@ -949,7 +1128,7 @@
 
             if (state.view === 'login') {
                 container.innerHTML = `
-                    <div class="h-full flex flex-col items-center justify-center p-8 bg-emerald-700 text-white min-h-screen relative overflow-hidden">
+                    <div class="login-scene h-full flex flex-col items-center justify-center p-8 text-white min-h-screen relative overflow-hidden">
                         <!-- Decorative ambient backdrop blur -->
                         <div class="absolute -top-16 -right-16 w-48 h-48 bg-white/10 rounded-full blur-3xl pointer-events-none"></div>
                         <div class="absolute -bottom-16 -left-16 w-48 h-48 bg-emerald-900/30 rounded-full blur-3xl pointer-events-none"></div>
@@ -960,7 +1139,7 @@
                         <h1 class="text-3xl font-black mb-1.5 text-center tracking-tight leading-none">Faiza Masjid</h1>
                         <p class="text-emerald-100 opacity-90 mb-8 text-center font-semibold text-xs tracking-wider uppercase">Teacher Attendance Gateway</p>
                         
-                        <form onsubmit="handleLogin(event)" class="w-full max-w-xs space-y-4">
+                        <form onsubmit="handleLogin(event)" class="w-full max-w-sm space-y-4">
                             <div>
                                 <label class="text-[10px] font-bold uppercase tracking-widest text-emerald-200 block mb-1">Teacher Username</label>
                                 <input id="login-user" type="text" placeholder="hafiz rehman ali / hafiz ahmad" class="w-full p-4 bg-white/10 border border-white/20 rounded-2xl outline-none focus:bg-white/20 transition-all font-bold placeholder:text-white/30 text-sm">
@@ -977,70 +1156,87 @@
                             <span class="text-[9px] uppercase font-bold tracking-[0.25em] text-emerald-200/80 mb-1.5">System Designed & Created By</span>
                             <div class="inline-flex items-center gap-2 bg-white/10 backdrop-blur-sm px-4 py-2 rounded-full border border-white/20 shadow-lg">
                                 <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i>
-                                <span class="font-extrabold text-xs tracking-wide text-white">Hafiz Rehman Ali</span>
+                                <span class="font-extrabold text-xs tracking-wide text-white">HR Apex Studio</span>
                             </div>
                         </div>
                     </div>
                 `;
             } else if (state.view === 'dashboard') {
                 const teacher = state.currentTeacher;
+                const today = localDateString();
+                const todayRecord = state.allAttendance.find(day => day.date === today);
+                const todayValues = Object.values(todayRecord?.records || {});
+                const todayPresent = todayValues.filter(status => status === 'P').length;
+                const todayAbsent = todayValues.filter(status => status === 'A').length;
+                const recentDays = [...state.allAttendance].filter(d => d.date && !getActiveHoliday(d.date))
+                    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+                const attendanceRate = recentDays.length
+                    ? Math.round(recentDays.reduce((sum, day) => {
+                        const values = Object.values(day.records || {});
+                        return sum + (values.length ? values.filter(v => v === 'P').length / values.length : 0);
+                      }, 0) / recentDays.length * 100)
+                    : null;
+                const links = [
+                    ['mark-attendance','calendar-check','Attendance','Mark daily register'],
+                    ['manage-students','users','Students','Manage enrollment'],
+                    ['weekly-register','calendar-range','Weekly register','Browse each week'],
+                    ['reports','chart-column','Monthly reports','View & export data'],
+                    ['contact-log','phone-call','Contact log','Guardian numbers'],
+                    ['leave-planner','calendar-heart','Leave planner','Scheduled student leave'],
+                    ['class-holidays','calendar-days','Class holidays','Manage days off'],
+                    ['backup','database-backup','Backup & restore','Safeguard records']
+                ];
                 container.innerHTML = `
-                    <div class="p-6">
-                        <header class="flex justify-between items-start mb-8">
-                            <div>
-                                <h1 class="text-2xl font-black text-emerald-900 leading-tight tracking-tight">Assalamu Alaikum</h1>
-                                <p class="text-slate-400 font-bold uppercase text-[9px] tracking-[0.2em]">${teacher ? teacher.title : "Teacher's Class"}</p>
+                    <div class="dashboard-shell">
+                        <header class="flex items-center justify-between gap-3 mb-5">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-10 h-10 rounded-2xl bg-[#194e3b] text-white flex items-center justify-center flex-shrink-0"><i data-lucide="book-open" class="w-5 h-5"></i></div>
+                                <div class="min-w-0">
+                                    <div class="font-black text-[#183f31] text-sm tracking-tight truncate">Faiza Masjid</div>
+                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.0</div>
+                                </div>
                             </div>
-                            <button onclick="handleLogout()" title="Logout" class="p-2.5 text-slate-400 hover:text-red-500 transition-colors bg-slate-50 rounded-xl"><i data-lucide="power" class="w-5 h-5"></i></button>
+                            <button onclick="handleLogout()" title="Log out" aria-label="Log out" class="bg-white border border-[#e2ebe5] rounded-2xl p-3 text-[#60796b] hover:text-red-600"><i data-lucide="log-out" class="w-4 h-4"></i></button>
                         </header>
-
-                        <div class="grid grid-cols-2 gap-4 mb-8">
-                            <button onclick="setView('mark-attendance')" class="flex flex-col items-center justify-center p-5 bg-emerald-600 text-white rounded-[28px] shadow-lg shadow-emerald-100 active:scale-95 transition-all">
-                                <i data-lucide="calendar-check" class="mb-2 w-7 h-7"></i>
-                                <span class="font-bold text-sm">Attendance</span>
-                            </button>
-                            <button onclick="setView('manage-students')" class="flex flex-col items-center justify-center p-5 bg-white text-slate-700 border border-slate-200 rounded-[28px] shadow-sm active:scale-95 transition-all">
-                                <i data-lucide="users-2" class="mb-2 w-7 h-7 text-emerald-600"></i>
-                                <span class="font-bold text-sm">Enrollment</span>
-                            </button>
-                            <button onclick="setView('weekly-register')" class="flex flex-col items-center justify-center p-5 bg-white text-slate-700 border border-slate-200 rounded-[28px] shadow-sm active:scale-95 transition-all">
-                                <i data-lucide="calendar-range" class="mb-2 w-7 h-7 text-emerald-600"></i>
-                                <span class="font-bold text-sm">Weekly View</span>
-                            </button>
-                            <button onclick="setView('reports')" class="flex flex-col items-center justify-center p-5 bg-white text-slate-700 border border-slate-200 rounded-[28px] shadow-sm active:scale-95 transition-all">
-                                <i data-lucide="file-spreadsheet" class="mb-2 w-7 h-7 text-emerald-600"></i>
-                                <span class="font-bold text-sm">Reports</span>
-                            </button>
-                            <button onclick="setView('contact-log')" class="flex flex-col items-center justify-center p-5 bg-white text-slate-700 border border-slate-200 rounded-[28px] shadow-sm active:scale-95 transition-all">
-                                <i data-lucide="phone" class="mb-2 w-7 h-7 text-emerald-600"></i>
-                                <span class="font-bold text-sm">Contact Log</span>
-                            </button>
-                            <button onclick="setView('class-holidays')" class="flex flex-col items-center justify-center p-5 bg-white text-slate-700 border border-slate-200 rounded-[28px] shadow-sm active:scale-95 transition-all">
-                                <i data-lucide="calendar-days" class="mb-2 w-7 h-7 text-emerald-600"></i>
-                                <span class="font-bold text-sm">Class Holidays</span>
-                            </button>
-                            <button onclick="setView('leave-planner')" class="flex flex-col items-center justify-center p-5 bg-white text-slate-700 border border-slate-200 rounded-[28px] shadow-sm active:scale-95 transition-all">
-                                <i data-lucide="calendar-heart" class="mb-2 w-7 h-7 text-emerald-600"></i>
-                                <span class="font-bold text-sm">Leave Planner</span>
-                            </button>
-                            <button onclick="setView('backup')" class="flex flex-col items-center justify-center p-5 bg-white text-slate-700 border border-slate-200 rounded-[28px] shadow-sm active:scale-95 transition-all">
-                                <i data-lucide="database" class="mb-2 w-7 h-7 text-emerald-600"></i>
-                                <span class="font-bold text-sm">Backup</span>
-                            </button>
-                        </div>
-
-                        <div class="bg-slate-900 text-white p-6 rounded-[36px] shadow-2xl relative overflow-hidden">
-                            <div class="absolute -right-4 -top-4 w-24 h-24 bg-emerald-500/10 rounded-full blur-3xl"></div>
-                            <div class="flex justify-between items-center mb-6">
-                                <h3 class="text-xs font-black text-emerald-400 uppercase tracking-widest">${teacher ? teacher.name : "Teacher"} - Stats</h3>
-                                <div class="px-2.5 py-1 bg-emerald-500/10 text-emerald-400 text-[10px] font-black rounded-full border border-emerald-500/20">LIVE SYNC</div>
+                        <section class="hero mb-5">
+                            <div class="relative z-10">
+                                <div class="hero-meta mb-2">${new Date().toLocaleDateString('en-PK',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+                                <h1 class="dashboard-title text-[27px] sm:text-4xl font-extrabold leading-tight mb-1">Assalamu Alaikum</h1>
+                                <p class="text-[#c7e8db] font-semibold text-sm mb-6">${teacher ? teacher.name : 'Teacher'}'s workspace</p>
+                                <button onclick="openTodayAttendance()" class="hero-button"><i data-lucide="check-check" class="w-4 h-4"></i> Mark today's attendance <i data-lucide="arrow-up-right" class="w-4 h-4"></i></button>
                             </div>
-                            <div class="grid grid-cols-3 gap-2 text-center">
-                                <div><p class="text-2xl font-black leading-none">${state.students.length}</p><p class="text-[9px] mt-2 uppercase font-bold text-slate-500 tracking-tighter">Students</p></div>
-                                <div><p class="text-2xl font-black text-emerald-400 leading-none">${state.allAttendance.length}</p><p class="text-[9px] mt-2 uppercase font-bold text-slate-500 tracking-tighter">History</p></div>
-                                <div><p class="text-2xl font-black text-amber-400 leading-none">${new Date().getDate()}</p><p class="text-[9px] mt-2 uppercase font-bold text-slate-500 tracking-tighter">Day</p></div>
-                            </div>
+                        </section>
+                        <div class="flex items-center justify-between mb-3">
+                            <h2 class="page-title text-[17px] font-extrabold text-[#193d32]">Class overview</h2>
+                            <span class="subtle-badge">${navigator.onLine ? 'Cloud connected' : 'Offline mode'}</span>
                         </div>
+                        <div class="stat-grid mb-7">
+                            <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="users" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">CLASS</span></div><div class="stat-value text-[#1c3b2f]">${state.students.length}</div><div class="stat-label">Total students</div></div>
+                            <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="calendar-days" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">HISTORY</span></div><div class="stat-value text-[#1c3b2f]">${state.allAttendance.length}</div><div class="stat-label">Saved class days</div></div>
+                            <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="check-circle-2" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">TODAY</span></div><div class="stat-value text-[#1c3b2f]">${todayRecord ? todayPresent : '—'}</div><div class="stat-label">Present ${todayRecord ? `· ${todayAbsent} absent` : '· not saved yet'}</div></div>
+                            <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="trending-up" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">RECENT</span></div><div class="stat-value text-[#1c3b2f]">${attendanceRate === null ? '—' : attendanceRate + '%'}</div><div class="stat-label">Average last ${recentDays.length} saved days</div></div>
+                        </div>
+                        <h2 class="page-title text-[17px] font-extrabold text-[#193d32] mb-3">Workspace</h2>
+                        <div class="dash-actions mb-7">
+                            ${links.map(([view, icon, title, sub]) => `
+                              <button onclick="setView('${view}')" class="dash-action">
+                                <span class="dash-action-icon"><i data-lucide="${icon}" class="w-[19px] h-[19px]"></i></span>
+                                <span class="min-w-0"><div class="dash-action-title">${title}</div><div class="dash-action-sub">${sub}</div></span>
+                              </button>`).join('')}
+                        </div>
+                        <div class="panel p-5 sm:p-6">
+                            <div class="flex justify-between items-center gap-2 mb-4">
+                                <div><h2 class="page-title font-extrabold text-[17px] text-[#193d32]">Recent register</h2><p class="text-[11px] text-[#809489] mt-1">Attendance from saved sessions</p></div>
+                                <button onclick="setView('weekly-register')" class="text-[11px] font-extrabold text-[#16805e]">View register</button>
+                            </div>
+                            ${recentDays.length ? `<div class="space-y-4">${recentDays.map(day => {
+                                const statuses = Object.values(day.records || {});
+                                const p = statuses.filter(v => v === 'P').length;
+                                const percent = statuses.length ? Math.round(p / statuses.length * 100) : 0;
+                                return `<div class="grid grid-cols-[88px_1fr_45px] sm:grid-cols-[115px_1fr_45px] gap-3 items-center"><div class="text-[11px] font-bold text-[#567466]">${new Date(day.date + 'T12:00:00').toLocaleDateString('en-PK',{day:'numeric',month:'short'})}</div><div class="session-bar"><div class="session-bar-fill" style="width:${percent}%"></div></div><div class="text-right text-[11px] font-extrabold text-[#214a39]">${percent}%</div></div>`;
+                              }).join('')}</div>` : `<div class="text-center py-8"><i data-lucide="calendar-clock" class="w-7 h-7 mx-auto mb-3 text-[#91b5a2]"></i><p class="font-bold text-[#547464] text-xs">No attendance days saved yet</p><p class="text-[11px] text-[#8ca297] mt-1">Your recent sessions will appear here.</p></div>`}
+                        </div>
+                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.0</div>
                     </div>
                 `;
             } else if (state.view === 'manage-students') {
@@ -1049,7 +1245,7 @@
                 const nextRoll = lastRoll + 1;
 
                 container.innerHTML = `
-                    <div class="p-6">
+                    <div class="p-6 workspace-page">
                         <div class="flex items-center gap-4 mb-6">
                             <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
                             <h2 class="text-xl font-black text-emerald-900 leading-none">${state.editingStudent ? 'Update Profile' : 'Enrollment'}</h2>
@@ -1117,7 +1313,7 @@
 
                         <div class="mb-4 relative">
                             <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
-                            <input type="text" oninput="handleSearch(event)" value="${state.searchQuery}" class="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-medium" placeholder="Search students...">
+                            <input id="student-search" type="text" oninput="handleSearch(event)" value="${state.searchQuery}" class="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-medium" placeholder="Search students...">
                         </div>
 
                         <div class="space-y-3">
@@ -1138,7 +1334,7 @@
                 `;
             } else if (state.view === 'class-holidays') {
                 container.innerHTML = `
-                    <div class="p-6">
+                    <div class="p-6 workspace-page">
                         <div class="flex items-center gap-4 mb-6">
                             <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
                             <h2 class="text-xl font-black text-emerald-900 leading-none">Planned Offs</h2>
@@ -1176,7 +1372,7 @@
                 `;
             } else if (state.view === 'leave-planner') {
                 container.innerHTML = `
-                    <div class="p-6">
+                    <div class="p-6 workspace-page">
                         <div class="flex items-center gap-4 mb-6">
                             <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
                             <h2 class="text-xl font-black text-emerald-900 leading-none">Leave Planner</h2>
@@ -1234,7 +1430,7 @@
                 }
 
                 container.innerHTML = `
-                    <div class="p-6">
+                    <div class="p-6 workspace-page">
                         <div class="flex items-center justify-between mb-6">
                             <div class="flex items-center gap-3">
                                 <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
@@ -1248,7 +1444,7 @@
                             <button onclick="changeWeek(-1)" class="p-1 bg-white/20 rounded-lg hover:bg-white/30"><i data-lucide="chevron-left" class="w-5 h-5"></i></button>
                             <div class="text-center">
                                 <p class="text-[10px] uppercase font-bold tracking-widest opacity-80 leading-none mb-1">Weekly Range</p>
-                                <p class="font-extrabold text-sm leading-none">${days[0].dayNum} ${start.toLocaleString('default', { month: 'short' })} – ${days[6].dayNum} ${new Date(state.selectedWeekStart).toLocaleString('default', { month: 'short' })}</p>
+                                <p class="font-extrabold text-sm leading-none">${days[0].dayNum} ${start.toLocaleString('default', { month: 'short' })} – ${days[6].dayNum} ${new Date(days[6].dateStr + 'T12:00:00').toLocaleString('default', { month: 'short' })}</p>
                             </div>
                             <button onclick="changeWeek(1)" class="p-1 bg-white/20 rounded-lg hover:bg-white/30"><i data-lucide="chevron-right" class="w-5 h-5"></i></button>
                         </div>
@@ -1324,14 +1520,14 @@
             } else if (state.view === 'contact-log') {
                 const filteredStudents = state.students.filter(s => s.name.toLowerCase().includes(state.searchQuery) || s.rollNo.includes(state.searchQuery));
                 container.innerHTML = `
-                    <div class="p-6">
+                    <div class="p-6 workspace-page">
                         <div class="flex items-center gap-4 mb-6">
                             <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
                             <h2 class="text-xl font-black text-emerald-900 leading-none">Contact Log</h2>
                         </div>
                         <div class="mb-4 relative">
                             <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
-                            <input type="text" oninput="handleSearch(event)" value="${state.searchQuery}" class="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none text-sm font-medium" placeholder="Find contact...">
+                            <input id="student-search" type="text" oninput="handleSearch(event)" value="${state.searchQuery}" class="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none text-sm font-medium" placeholder="Find contact...">
                         </div>
                         <div class="space-y-3">
                             ${filteredStudents.map(s => `
@@ -1366,7 +1562,7 @@
                 const activeHoliday = getActiveHoliday(state.selectedDate);
 
                 container.innerHTML = `
-                    <div class="p-6 pb-32">
+                    <div class="p-6 pb-32 workspace-page">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-3">
                                 <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
@@ -1387,7 +1583,7 @@
 
                         <div class="mb-4 relative">
                             <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
-                            <input type="text" oninput="handleSearch(event)" value="${state.searchQuery}" class="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-medium" placeholder="Quick Search...">
+                            <input id="student-search" type="text" oninput="handleSearch(event)" value="${state.searchQuery}" class="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-medium" placeholder="Quick Search...">
                         </div>
                         
                         <div class="flex gap-2 mb-6">
@@ -1432,7 +1628,7 @@
                             `;
                             }).join('')}
                         </div>
-                        <div class="fixed bottom-0 left-0 right-0 max-w-lg mx-auto p-4 bg-white/95 backdrop-blur-md border-t border-slate-100 z-40">
+                        <div class="attendance-save-bar fixed bottom-0 left-0 right-0 mx-auto p-4 bg-white/95 backdrop-blur-md border-t border-slate-100 z-40">
                             <button onclick="saveAttendance()" class="w-full bg-emerald-600 text-white py-4 rounded-3xl font-black text-lg shadow-xl active:scale-95 transition-all">COMMIT ATTENDANCE</button>
                         </div>
                     </div>
@@ -1474,7 +1670,7 @@
                 });
 
                 container.innerHTML = `
-                    <div class="p-6 pb-24">
+                    <div class="p-6 pb-24 workspace-page">
                         <div class="flex items-center justify-between mb-6">
                             <div class="flex items-center gap-4">
                                 <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
@@ -1531,24 +1727,85 @@
                 `;
             } else if (state.view === 'backup') {
                 const teacher = state.currentTeacher;
+                const preview = state.restorePreview;
+                const progress = state.restoreProgress;
+                const total = ['students','attendance','holidays','leaves'].reduce((n, key) => n + state[key === 'attendance' ? 'allAttendance' : key].length, 0);
                 container.innerHTML = `
-                    <div class="p-6">
-                        <div class="flex items-center gap-4 mb-10">
+                    <div class="p-6 pb-24 workspace-page">
+                        <div class="flex items-center gap-3 mb-6">
                             <button onclick="setView('dashboard')" class="p-2 bg-emerald-50 text-emerald-700 rounded-full"><i data-lucide="arrow-left"></i></button>
-                            <h2 class="text-xl font-black text-emerald-900 leading-none">Security</h2>
+                            <div><h2 class="page-title text-2xl font-black text-[#153d32]">Backup & restore</h2><p class="text-[11px] text-slate-400 font-semibold mt-1">${teacher.name} · Private workspace</p></div>
                         </div>
-                        <div class="bg-white p-12 rounded-[52px] border-2 border-emerald-50 shadow-2xl text-center space-y-8">
-                            <div class="w-24 h-24 bg-emerald-600 text-white rounded-[36px] flex items-center justify-center mx-auto shadow-emerald-200 shadow-2xl"><i data-lucide="database-backup" class="w-12 h-12"></i></div>
-                            <div>
-                                <h3 class="text-2xl font-black text-slate-900 mb-2 leading-tight">${teacher ? teacher.name : "Teacher"} - Backup</h3>
-                                <p class="text-sm text-slate-500 font-medium px-4 leading-relaxed tracking-tight">Keep an offline record of every student and every attendance day in your private storage.</p>
+                        <div class="panel p-6 mb-4">
+                            <div class="flex items-start gap-4 mb-5">
+                                <div class="p-3 bg-emerald-50 text-emerald-700 rounded-2xl"><i data-lucide="download-cloud" class="w-6 h-6"></i></div>
+                                <div><h3 class="font-extrabold text-[#1e4735] text-[17px]">Download a copy</h3><p class="text-xs leading-relaxed text-[#839588] mt-1">Save your class records as a JSON backup on your device. Files include document IDs so older records can be recovered.</p></div>
                             </div>
-                            <button onclick="downloadBackup()" class="w-full bg-emerald-600 text-white py-5 rounded-3xl font-black shadow-lg shadow-emerald-100 active:scale-95 transition-all tracking-widest uppercase text-xs">Download Full JSON Archive</button>
+                            <div class="grid grid-cols-4 gap-2 mb-5">
+                                ${[['Students',state.students.length],['Days',state.allAttendance.length],['Holidays',state.holidays.length],['Leaves',state.leaves.length]].map(([name,count])=>`<div class="rounded-xl bg-[#f4f9f5] p-2 text-center"><div class="font-extrabold text-[#20543b] text-lg">${count}</div><div class="text-[#729581] text-[9px] font-semibold">${name}</div></div>`).join('')}
+                            </div>
+                            <button onclick="downloadBackup()" ${state.restoreBusy ? 'disabled' : ''} class="w-full rounded-2xl bg-[#116d50] text-white p-4 font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-50"><i data-lucide="download" class="w-4 h-4"></i> Download JSON backup</button>
+                            <p class="text-[10px] text-slate-400 mt-3">Snapshot of records currently loaded (${total} records). For the most complete backup, use the app online after the class finishes loading.</p>
                         </div>
+                        <div class="panel p-6 mb-4">
+                            <div class="flex items-start gap-4 mb-5">
+                                <div class="p-3 bg-amber-50 text-amber-700 rounded-2xl"><i data-lucide="database-backup" class="w-6 h-6"></i></div>
+                                <div><h3 class="font-extrabold text-[#1e4735] text-[17px]">Restore missing records</h3><p class="text-xs leading-relaxed text-[#839588] mt-1">Choose a backup for this teacher. Existing records are kept unchanged; only missing document IDs are added to Firebase.</p></div>
+                            </div>
+                            ${state.restoreBusy ? `
+                                <div class="rounded-2xl bg-[#f1f8f4] border border-[#d4eadd] p-4 mb-4">
+                                    <div class="flex justify-between gap-2 items-center mb-3"><span class="font-bold text-[#205a43] text-xs" id="restore-progress-text">Checked ${progress.processed} / ${progress.total} records</span><span class="text-[10px] text-[#628e74]">Restoring</span></div>
+                                    <div class="restore-progress"><div id="restore-progress-bar" style="width:${progress.total ? progress.processed/progress.total*100 : 100}%"></div></div>
+                                    <p class="text-[10px] text-[#74907f] mt-3">Keep this tab open until the import finishes.</p>
+                                </div>
+                            ` : preview ? `
+                                <div class="border border-[#bcdccc] bg-[#f1faf4] p-4 rounded-2xl mb-4">
+                                    <div class="font-extrabold text-xs text-[#20543b] mb-2 break-all">${preview.filename.replace(/[<>&"']/g, '')}</div>
+                                    <div class="grid grid-cols-2 gap-2 text-[11px] font-bold text-[#45765e]">
+                                        <span>Students: ${preview.counts.students}</span><span>Attendance: ${preview.counts.attendance}</span>
+                                        <span>Holidays: ${preview.counts.holidays}</span><span>Leaves: ${preview.counts.leaves}</span>
+                                    </div>
+                                </div>
+                                <div class="flex gap-2"><button onclick="cancelRestorePreview()" class="flex-1 border border-slate-200 rounded-2xl py-3 font-extrabold text-xs text-slate-500">Cancel</button><button onclick="confirmBackupRestore()" class="flex-[2] bg-[#116d50] rounded-2xl py-3 font-extrabold text-xs text-white">Restore missing records</button></div>
+                            ` : `
+                                <label class="flex items-center justify-center gap-2 cursor-pointer rounded-2xl border-2 border-dashed border-[#b9dac7] bg-[#f7fbf8] px-4 py-6 font-extrabold text-[#276d4d] text-sm hover:bg-[#eef8f1]">
+                                    <i data-lucide="upload" class="w-5 h-5"></i> Choose backup file
+                                    <input type="file" accept=".json,application/json" class="hidden" onchange="previewBackupRestore(this)">
+                                </label>
+                            `}
+                            <div class="flex items-start gap-2 mt-4 text-[#a07b35] text-[11px] font-semibold"><i data-lucide="info" class="w-4 h-4 flex-shrink-0"></i><span>Restore requires internet and may create new cloud records. It never overwrites existing records, and it rejects backups for the other teacher.</span></div>
+                        </div>
+                        ${(progress.processed && !state.restoreBusy) ? `
+                            <div class="panel p-5">
+                                <div class="font-extrabold text-[#1c4a37] text-sm mb-2">Last restore result</div>
+                                <div class="text-[12px] text-slate-600">${progress.added} added · ${progress.skipped} skipped · ${progress.errors.length} errors</div>
+                                ${progress.errors.length ? `<details class="mt-3 text-[11px] text-red-600"><summary class="cursor-pointer font-bold">Show errors</summary><div class="mt-2 max-h-40 overflow-y-auto break-all">${progress.errors.slice(0,15).map(e=>`<p>${e.replace(/[<>&"']/g,'')}</p>`).join('')}</div></details>` : ''}
+                            </div>` : ''}
                     </div>
                 `;
             }
+            renderNavigation();
             lucide.createIcons();
+        }
+
+        function renderNavigation() {
+            const nav = document.getElementById('bottom-nav');
+            if (!nav) return;
+            if (!state.isLoggedIntoApp || state.view === 'mark-attendance') {
+                nav.classList.add('hidden');
+                nav.innerHTML = '';
+                return;
+            }
+            const items = [
+                ['dashboard','house','Home'],
+                ['mark-attendance','calendar-check','Attendance'],
+                ['manage-students','users','Students'],
+                ['reports','chart-column','Reports'],
+                ['backup','database','Backup']
+            ];
+            nav.classList.remove('hidden');
+            const active = ['backup','class-holidays','leave-planner','contact-log','weekly-register'].includes(state.view) ? 'backup' : state.view;
+            nav.innerHTML = items.map(([view,icon,label]) => `<button type="button" onclick="setView('${view}')" class="nav-item ${active === view ? 'active' : ''}" aria-label="${label}" ${active === view ? 'aria-current="page"' : ''}><i data-lucide="${icon}"></i><span>${label}</span></button>`).join('');
         }
 
         window.onload = () => { initAuth(); render(); };
