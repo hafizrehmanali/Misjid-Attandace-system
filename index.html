@@ -1508,7 +1508,7 @@
                                                     ${days.map(d => {
                                                         const isHoliday = getActiveHoliday(d.dateStr);
                                                         const record = state.allAttendance.find(r => r.date === d.dateStr);
-                                                        const status = record?.records?.[s.id] || '-';
+                                                        const status = v23Status(s.id,d.dateStr);
                                                         
                                                         let badgeClass = "text-slate-300 font-bold text-xs";
                                                         let displayText = status;
