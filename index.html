@@ -96,8 +96,14 @@
         .v23-contacted{color:#16805e;font-weight:800}
         .v23-section{margin:18px 0}
         .v23-section h3{font-weight:800;font-size:14px;margin-bottom:10px}
-        .v23-history{padding:8px 0;border-top:1px solid #dbeae1;overflow-wrap:anywhere}
-        .fm-dark .v23-day,.fm-dark .v23-controls select,.fm-dark .v23-controls input,.fm-dark .v23-history{border-color:#36594d}
+        .v231-student{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        .v231-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+        .v231-check{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;cursor:pointer;min-height:36px}
+        .v231-check input{width:20px;height:20px;accent-color:#16805e;flex-shrink:0}
+        .v231-check:has(input:checked){color:#16805e}
+        .v231-check:has(input:disabled){opacity:.65}
+        .fm-dark .v231-check:has(input:checked){color:#84d7ae}
+        .fm-dark .v23-day,.fm-dark .v23-controls select,.fm-dark .v23-controls input{border-color:#36594d}
         .fm-dark .v23-contacted{color:#84d7ae}
         .v23-quick .dash-action{min-width:0}
     </style>
@@ -176,7 +182,7 @@
         import {departureReasons,courseTypes,esc,lifecycle,isActive,enrolledOn,overlaps,fmt,duration,validDate,applyLifecycle,certificateMarkup} from './assets/lifecycle.mjs';
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot, addDoc, deleteDoc, updateDoc, runTransaction, enableNetwork, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, doc, setDoc, getDoc, onSnapshot, addDoc, deleteDoc, updateDoc, runTransaction, FieldPath, enableNetwork, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // --- OFFICIAL FIREBASE CONFIG ---
         const firebaseConfig = {
@@ -325,7 +331,7 @@
         }
 
         function startListeners() {
-            stopListeners();
+            stopListeners();v231CloudStatus='loading';
             if (!state.user || !state.currentTeacher) return;
 
             const cols = state.currentTeacher.collections;
@@ -338,11 +344,12 @@
                 renderFromListener();
             });
 
-            const unsubAtt = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.attendance), (snap) => {
-                state.allAttendance = snap.docs.map(d => ({ date: d.id, ...d.data() }));
+            const unsubAtt = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.attendance), {includeMetadataChanges:true}, (snap) => {
+                state.allAttendance = snap.docs.map(d => ({ ...d.data(), date: d.id }));
                 state.attendanceReady = true;
-                renderFromListener();
-            });
+                v231CloudStatus=snap.metadata.fromCache?'cache':'live';
+                renderFromListener();v231RefreshDialog();
+            },()=>{v231CloudStatus='error';state.attendanceReady=false;renderFromListener();v231RefreshDialog();showToast('Attendance sync failed. Reconnect or sign in again.','alert-circle');});
 
             const unsubHolidays = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.holidays), (snap) => {
                 state.holidays = snap.docs.map(d => ({ id: d.id, ...d.data() }));state.holidaysReady=true;
@@ -1055,6 +1062,7 @@
                         typeof id !== 'string' || !id || id === '.' || id === '..' || id.includes('/') || id.length > 1400 || seen.has(id)) {
                         throw new Error(`Invalid or duplicate ID in ${key}.`);
                     }
+                    if(key==='attendance'&&record.messaged!==undefined){const m=record.messaged;if(!m||typeof m!=='object'||Array.isArray(m)||Object.entries(m).some(([sid,v])=>!sid||typeof v!=='boolean'))throw Error('Invalid messaged checkmarks in attendance backup.');}
                     seen.add(id);
                 }
                 counts[key] = payload[key].length;
@@ -1209,7 +1217,7 @@
                                 <div class="w-10 h-10 rounded-2xl bg-[#194e3b] text-white flex items-center justify-center flex-shrink-0"><i data-lucide="book-open" class="w-5 h-5"></i></div>
                                 <div class="min-w-0">
                                     <div class="font-black text-[#183f31] text-sm tracking-tight truncate">Faiza Masjid</div>
-                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.3</div>
+                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.3.1</div>
                                 </div>
                             </div>
                             <button onclick="handleLogout()" title="Log out" aria-label="Log out" class="bg-white border border-[#e2ebe5] rounded-2xl p-3 text-[#60796b] hover:text-red-600"><i data-lucide="log-out" class="w-4 h-4"></i></button>
@@ -1249,7 +1257,7 @@
                                 return `<div class="grid grid-cols-[88px_1fr_45px] sm:grid-cols-[115px_1fr_45px] gap-3 items-center"><div class="text-[11px] font-bold text-[#567466]">${new Date(day.date + 'T12:00:00').toLocaleDateString('en-PK',{day:'numeric',month:'short'})}</div><div class="session-bar"><div class="session-bar-fill" style="width:${percent}%"></div></div><div class="text-right text-[11px] font-extrabold text-[#214a39]">${percent}%</div></div>`;
                               }).join('')}</div>` : `<div class="text-center py-8"><i data-lucide="calendar-clock" class="w-7 h-7 mx-auto mb-3 text-[#91b5a2]"></i><p class="font-bold text-[#547464] text-xs">No attendance days saved yet</p><p class="text-[11px] text-[#8ca297] mt-1">Your recent sessions will appear here.</p></div>`}
                         </div>
-                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.3</div>
+                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.3.1</div>
                     </div>
                 `;
             } else if(state.view==='class-management'){container.innerHTML=v23Management();
@@ -1532,7 +1540,7 @@
                                                         
                                                         return `
                                                             <td class="py-2.5 text-center ${isHoliday ? 'bg-slate-50/50' : ''} ${d.dateStr===v23WeekDay?'v23-selected':''}">
-                                                                ${v23Status(s.id,d.dateStr)==='A'&&v23Ready()?`<button type="button" class="${badgeClass} v23-absence" data-v23-contact="${esc(s.id)}" data-v23-date="${d.dateStr}" aria-label="Contact guardian of ${esc(s.name)} for ${d.dateStr}" title="Contact guardian">A</button>`:`<span class="${badgeClass}" ${titleAttr}>${displayText}</span>`}
+                                                                ${v23Status(s.id,d.dateStr)==='A'&&v23Ready()?`<button type="button" class="${badgeClass} v23-absence" data-v23-contact="${esc(s.id)}" data-v23-date="${d.dateStr}" aria-label="Contact guardian of ${esc(s.name)} for ${d.dateStr}" title="${v23Done(s.id,d.dateStr)?'Absent · messaged':'Absent · not yet marked messaged'}">${v23Done(s.id,d.dateStr)?'A✓':'A'}</button>`:`<span class="${badgeClass}" ${titleAttr}>${displayText}</span>`}
                                                             </td>
                                                         `;
                                                     }).join('')}
@@ -1935,45 +1943,72 @@
         function activityMarkup(){return proPage('Activity history',`<p class="fm-sub">This device only · up to 1,000 recent actions since v2.2. Not an audit log. Included in JSON backups.</p>${proActivity.map(a=>`<div class="fm-row"><strong>${esc(a.action)}</strong><p class="fm-sub">${esc(a.detail)} · ${esc(new Date(a.at).toLocaleString())}</p></div>`).join('')||'<p class="fm-sub">No activity recorded yet.</p>'}`);}
 
 
-        // v2.3: daily workflow; no Firestore schema changes.
+        // v2.3.1: shared messaged flags on existing attendance documents.
         let v23WeekDay='',v23Filter='all',v23FollowDate=today(),v23FollowFilter='all';
-        let v23HistoryData=v23ReadHistory();
+        let v231CloudStatus='loading';const v231Pending=new Set();
+        // Old local contact notes are no longer used or uploaded. Remove this obsolete device-only store.
+        try{localStorage.removeItem('faiza-v23-followups');}catch{}
 function v23Ready(){return state.studentsReady&&state.attendanceReady&&state.holidaysReady&&state.leavesReady;}
 function v23Status(id,date){if(!validDate(date)||date>today())return '-';if(getActiveHoliday(date))return 'H';const raw=state.allAttendance.find(d=>d.date===date)?.records?.[id];if(raw==='A'&&getActiveLeave(id,date))return 'L';return ['P','A','L'].includes(raw)?raw:'-';}
 function v23Absent(date){if(!v23Ready())return [];return state.students.filter(s=>v23Status(s.id,date)==='A');}
-function v23History(id,date){return v23HistoryData.filter(x=>x.studentId===id&&(!date||x.attendanceDate===date)).sort((a,b)=>b.at.localeCompare(a.at));}
-function v23Done(id,date){return v23History(id,date).some(x=>x.status==='contacted');}
-function v23ReadHistory(){try{const a=JSON.parse(localStorage.getItem('faiza-v23-followups')||'[]');return Array.isArray(a)?a.filter(x=>x&&typeof x.studentId==='string'&&validDate(x.attendanceDate)&&typeof x.at==='string'&&['contacted','attempted'].includes(x.status)):[];}catch{return [];}}
+
+function v23Done(id,date){const m=state.allAttendance.find(d=>d.date===date)?.messaged;return !!m&&Object.hasOwn(m,id)&&m[id]===true;}
+function v231Key(id,date){return JSON.stringify([date,id]);}
+function v231CanWrite(id,date){return state.isLoggedIntoApp&&!!state.currentTeacher&&v23Ready()&&v231CloudStatus==='live'&&navigator.onLine&&v23Status(id,date)==='A'&&!v231Pending.has(v231Key(id,date));}
+function v231SyncLabel(){return v231CloudStatus==='live'&&navigator.onLine?'Cloud synced':v231CloudStatus==='error'?'Sync unavailable':v231CloudStatus==='cache'||!navigator.onLine?'Offline / cached — reconnect to edit':'Connecting…';}
+function v231Check(s,date){
+  const done=v23Done(s.id,date),pending=v231Pending.has(v231Key(s.id,date));
+  return `<label class="v231-check"><input type="checkbox" data-v231-check="${esc(s.id)}" data-v231-date="${esc(date)}" ${done?'checked':''} ${v231CanWrite(s.id,date)?'':'disabled'} aria-label="Mark ${esc(s.name)} as messaged for ${esc(date)}"><span>${pending?'Saving…':done?'Messaged':'Mark messaged'}</span></label>`;
+}
+function v231RefreshDialog(){
+  const el=document.getElementById('v231-dialog-check');if(!el)return;
+  const s=byId(el.dataset.student),date=el.dataset.date;if(s)el.innerHTML=v231Check(s,date);
+}
+async function v231SaveCheck(id,date,checked){
+  if(typeof checked!=='boolean'||!v231CanWrite(id,date)){render();v231RefreshDialog();return showToast('Reconnect and wait for attendance to sync','alert-circle');}
+  const teacher=state.currentTeacher,key=v231Key(id,date),ref=doc(db,'artifacts',appId,'public','data',teacher.collections.attendance,date);
+  v231Pending.add(key);render();v231RefreshDialog();
+  try{
+    await runTransaction(db,async tx=>{
+      const snap=await tx.get(ref);
+      if(!snap.exists()||snap.data()?.records?.[id]!=='A')throw Error('Attendance is no longer absent');
+      // Update exactly one nested Boolean, not the entire attendance or messaged map.
+      tx.update(ref,new FieldPath('messaged',id),checked);
+    });
+    if(state.currentTeacher===teacher)showToast(checked?'Messaged checkmark saved to cloud':'Checkmark cleared in cloud','check-circle');
+  }catch(e){if(state.currentTeacher===teacher)showToast('Checkmark not saved. Check connection or Firebase permissions, then retry.','alert-circle');}
+  finally{v231Pending.delete(key);if(state.currentTeacher===teacher){render();v231RefreshDialog();}}
+}
 function v23SetWeekDay(date){if(validDate(date)){v23WeekDay=date;render();}}
 function v23SetFilter(value){if(['all','A','P','L','U'].includes(value)){v23Filter=value;render();}}
 function v23OpenFollowups(date){v23FollowDate=validDate(date)&&date<=today()?date:today();v23FollowFilter='all';if(fmDialog().open)window.closeLifecycle();window.setView('guardian-followups');}
 function v23SetFollowDate(date){if(validDate(date)&&date<=today()){v23FollowDate=date;render();}}
-function v23SetFollowFilter(value){if(['all','pending','contacted'].includes(value)){v23FollowFilter=value;render();}}
+function v23SetFollowFilter(value){if(['all','pending','messaged'].includes(value)){v23FollowFilter=value;render();}}
 function v23WeeklyControls(days){
   if(!days.some(d=>d.dateStr===v23WeekDay))v23WeekDay=days.some(d=>d.dateStr===today())?today():days[0].dateStr;
   const absent=v23Absent(v23WeekDay),record=state.allAttendance.find(d=>d.date===v23WeekDay);
   const counts=['P','A','L'].map(k=>state.students.filter(s=>v23Status(s.id,v23WeekDay)===k).length);
-  return `<section class="fm-row"><div class="pro-row"><strong>Review a day</strong>${buttonPro('This week','v23ThisWeek()','outline')}</div><div class="v23-days">${days.map(d=>`<button type="button" class="v23-day" aria-pressed="${d.dateStr===v23WeekDay}" onclick="v23SetWeekDay('${d.dateStr}')">${d.dayLabel}<small>${d.dayNum}</small></button>`).join('')}</div><p class="fm-sub">${fmt(v23WeekDay)} · ${!v23Ready()?'Loading records…':getActiveHoliday(v23WeekDay)?'Class holiday':v23WeekDay>today()?'Future date':!record?'No saved attendance':`${counts[0]} present · ${counts[1]} absent · ${counts[2]} leave`}</p><div class="v23-controls"><label for="v23-week-filter">Filter students</label><select id="v23-week-filter" onchange="v23SetFilter(this.value)">${[['all','All students'],['A','Absent'],['P','Present'],['L','Leave'],['U','Unrecorded / not enrolled']].map(([v,l])=>`<option value="${v}" ${v===v23Filter?'selected':''}>${l}</option>`).join('')}</select>${absent.length?buttonPro('Contact '+absent.length+' absent students',`v23OpenFollowups('${v23WeekDay}')`):''}</div><p class="fm-sub">Tap an absent (A) cell to contact that student’s guardian. Missing marks are not absences.</p></section>`;
+  return `<section class="fm-row"><div class="pro-row"><strong>Review a day</strong>${buttonPro('This week','v23ThisWeek()','outline')}</div><div class="v23-days">${days.map(d=>`<button type="button" class="v23-day" aria-pressed="${d.dateStr===v23WeekDay}" onclick="v23SetWeekDay('${d.dateStr}')">${d.dayLabel}<small>${d.dayNum}</small></button>`).join('')}</div><p class="fm-sub">${fmt(v23WeekDay)} · ${!v23Ready()?'Loading records…':getActiveHoliday(v23WeekDay)?'Class holiday':v23WeekDay>today()?'Future date':!record?'No saved attendance':`${counts[0]} present · ${counts[1]} absent · ${counts[2]} leave`}</p><div class="v23-controls"><label for="v23-week-filter">Filter students</label><select id="v23-week-filter" onchange="v23SetFilter(this.value)">${[['all','All students'],['A','Absent'],['P','Present'],['L','Leave'],['U','Unrecorded / not enrolled']].map(([v,l])=>`<option value="${v}" ${v===v23Filter?'selected':''}>${l}</option>`).join('')}</select>${absent.length?buttonPro('Message '+absent.length+' absent students',`v23OpenFollowups('${v23WeekDay}')`):''}</div><p class="fm-sub">Tap A to message a guardian or edit the checkmark. A✓ means messaged. Missing marks are not absences.</p></section>`;
 }
 function v23ThisWeek(){state.selectedWeekStart=localDateString(getMonday(new Date()));v23WeekDay=today();v23Filter='all';render();}
-function v23HistoryMarkup(id){const history=v23History(id);return history.length?history.map(x=>`<div class="v23-history"><strong>${x.status==='contacted'?'Contacted':'Attempted'} · ${esc(x.method||'Other')}</strong><p class="fm-sub">Attendance ${fmt(x.attendanceDate)} · logged ${esc(new Date(x.at).toLocaleString('en-PK'))}</p>${x.response?`<p>${esc(x.response)}</p>`:''}</div>`).join(''):'<p class="fm-sub">No follow-ups recorded on this device.</p>';}
-function v23ContactButton(s,date,label='Contact guardian'){return `<button type="button" class="fm-btn outline" data-v23-contact="${esc(s.id)}" data-v23-date="${esc(date)}">${label}</button>`;}
+
+function v23ContactButton(s,date){return `<button type="button" class="fm-btn outline" data-v23-contact="${esc(s.id)}" data-v23-date="${esc(date)}"><span aria-hidden="true">✉</span> Message</button>`;}
 function v23Followups(){
-  if(!v23Ready())return proPage('Guardian follow-ups','<p class="fm-sub">Loading attendance and student records…</p>');
+  if(!v23Ready())return proPage('Guardian follow-ups',`<p class="fm-sub">${v231CloudStatus==='error'?'Attendance sync unavailable. Reconnect or sign in again.':'Loading attendance and student records…'}</p>`);
   const date=v23FollowDate,students=v23Absent(date),done=students.filter(s=>v23Done(s.id,date)).length;
-  const shown=students.filter(s=>v23FollowFilter==='all'||((v23FollowFilter==='contacted')===v23Done(s.id,date)));
-  return proPage('Guardian follow-ups',`<section class="fm-row"><div class="v23-controls"><label for="v23-follow-date">Attendance date</label><input id="v23-follow-date" type="date" value="${date}" max="${today()}" onchange="v23SetFollowDate(this.value)">${buttonPro('Today','v23SetFollowDate(todayForV23())','outline')}</div><p class="fm-sub">Based on saved absence marks, excluding holidays and approved leave. Follow-up history is stored on this device until secure Firebase integration is ready.</p><div class="pro-grid">${metric('Absent',students.length)}${metric('Pending',students.length-done)}${metric('Contacted',done)}</div><div class="v23-controls"><label for="v23-follow-filter">Show</label><select id="v23-follow-filter" onchange="v23SetFollowFilter(this.value)">${[['all','All absent students'],['pending','Pending'],['contacted','Contacted']].map(([v,l])=>`<option value="${v}" ${v===v23FollowFilter?'selected':''}>${l}</option>`).join('')}</select>${buttonPro('Weekly register',`v23OpenWeek('${date}')`,'outline')}${buttonPro('Attendance alerts',"setView('alerts')",'outline')}</div></section>${shown.map(s=>{const h=v23History(s.id,date),last=h[0];return `<div class="fm-row"><div class="pro-row"><strong>${esc(s.name)}</strong><span class="${v23Done(s.id,date)?'v23-contacted':'fm-sub'}">${v23Done(s.id,date)?'Contacted':last?'Attempted · pending':'Pending'}</span></div><p class="fm-sub">Roll ${esc(s.rollNo)} · ${esc(s.contactRelation||'Guardian')}${phonePK(s.contactNo)?' · Phone available':' · No valid phone saved'}</p>${last?.response?`<p class="fm-sub">${esc(last.response)}</p>`:''}<div class="fm-actions">${v23ContactButton(s,date)}<button type="button" class="fm-btn outline" data-v23-history="${esc(s.id)}">History</button></div></div>`;}).join('')||`<div class="fm-row fm-sub">${date>today()?'Future date':getActiveHoliday(date)?'Class holiday':!state.allAttendance.some(d=>d.date===date)?'No saved attendance for this date.':students.length?'No students match this filter.':'No recorded absences for this date.'}</div>`}`);
+  const shown=students.filter(s=>v23FollowFilter==='all'||((v23FollowFilter==='messaged')===v23Done(s.id,date)));
+  return proPage('Guardian follow-ups',`<section class="fm-row"><div class="v23-controls"><label for="v23-follow-date">Attendance date</label><input id="v23-follow-date" type="date" value="${date}" max="${today()}" onchange="v23SetFollowDate(this.value)">${buttonPro('Today','v23SetFollowDate(todayForV23())','outline')}</div><div class="pro-grid">${metric('Absent',students.length)}${metric('Pending',students.length-done)}${metric('Messaged',done)}</div><div class="v23-controls"><label for="v23-follow-filter">Show</label><select id="v23-follow-filter" onchange="v23SetFollowFilter(this.value)">${[['all','All absent students'],['pending','Pending'],['messaged','Messaged']].map(([v,l])=>`<option value="${v}" ${v===v23FollowFilter?'selected':''}>${l}</option>`).join('')}</select>${buttonPro('Weekly register',`v23OpenWeek('${date}')`,'outline')}</div><p class="fm-sub">${v231SyncLabel()} · Tick after sending. Only the checkmark is saved.</p></section>${shown.map(s=>`<div class="fm-row v231-student"><div><strong>${esc(s.name)}</strong><p class="fm-sub">Roll ${esc(s.rollNo)}${phonePK(s.contactNo)?'':' · No valid phone saved'}</p></div><div class="v231-actions">${v23ContactButton(s,date)}${v231Check(s,date)}</div></div>`).join('')||`<div class="fm-row fm-sub">${getActiveHoliday(date)?'Class holiday':!state.allAttendance.some(d=>d.date===date)?'No saved attendance for this date.':students.length?'No students match this filter.':'No recorded absences for this date.'}</div>`}`);
 }
 function v23OpenWeek(date){if(validDate(date)){state.selectedWeekStart=localDateString(getMonday(new Date(date+'T12:00:00')));v23WeekDay=date;v23Filter='all';if(fmDialog().open)window.closeLifecycle();window.setView('weekly-register');}}
+
 function v23OpenContact(id,date){
   const s=byId(id);if(!s||!v23Ready()||v23Status(id,date)!=='A')return showToast('No saved absence for this student and date','info');
-  openFm('Guardian follow-up',`<p class="fm-sub">${esc(s.name)} · Absent ${fmt(date)}. Review the message and send it manually.</p>${messageForm(id)}<div class="fm-actions"><button type="button" class="fm-btn outline" id="v23-call">Call guardian</button></div><div class="fm-row"><h3>Record contact outcome</h3><form id="v23-outcome"><label class="fm-field">Method<select name="method"><option>WhatsApp</option><option>Phone call</option><option>In person</option><option>Other</option></select></label><label class="fm-field">Outcome<select name="status"><option value="contacted">Contacted</option><option value="attempted">Attempted / no response</option></select></label><label class="fm-field">Guardian response / note (optional)<textarea name="response" rows="3" maxlength="500"></textarea></label><button class="fm-btn" type="submit">Save outcome</button></form><p class="fm-sub">Opening WhatsApp or calling does not mark the student as contacted. Only save an actual outcome. Device-only history.</p></div><h3>Recent history</h3><div id="v23-dialog-history">${v23HistoryMarkup(id)}</div>`);
-  const form=document.getElementById('pro-msg-form');form.student.value=id;form.student.disabled=true;
-  form.kind.value='Student absence';window.proMessageRefresh();
-  const dated=()=>{window.proMessageRefresh();if(['Student absence','Repeated absence'].includes(form.kind.value)){form.message.value+=(form.lang.value==='Urdu'?'\n\nغیر حاضری کی تاریخ: ':'\n\nAttendance date: ')+date;}};
-  form.kind.onchange=dated;form.lang.onchange=dated;dated();
-  document.getElementById('v23-call').onclick=()=>{const phone=phonePK(form.phone.value);if(!phone)return showToast('Enter a valid guardian phone','alert-circle');window.location.href='tel:+'+phone;};
-  document.getElementById('v23-outcome').onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.currentTarget));if(!v23Ready()||v23Status(id,date)!=='A')return showToast('Attendance has changed; reopen the follow-up','alert-circle');const next=[{studentId:id,attendanceDate:date,at:new Date().toISOString(),method:v.method,status:v.status,response:String(v.response||'').trim().slice(0,500)},...v23HistoryData];try{localStorage.setItem('faiza-v23-followups',JSON.stringify(next));v23HistoryData=next;}catch{return showToast('History could not be stored on this device','alert-circle');}document.getElementById('v23-dialog-history').innerHTML=v23HistoryMarkup(id);e.currentTarget.response.value='';render();showToast('Follow-up saved on this device','check-circle');};
+  openFm('Message guardian',`<p class="fm-sub">${esc(s.name)} · Absent ${fmt(date)}</p><form id="v231-message"><label class="fm-field">Language<select name="lang"><option>English</option><option>Urdu</option></select></label><label class="fm-field">Guardian phone<input name="phone" type="tel" value="${esc(s.contactNo||'')}"></label><label class="fm-field">Message<textarea name="message" rows="7" required></textarea></label><div class="fm-actions"><button class="fm-btn" type="submit">Open WhatsApp</button><button class="fm-btn outline" id="v231-copy" type="button">Copy</button></div></form><div id="v231-dialog-check" class="fm-row" data-student="${esc(id)}" data-date="${esc(date)}">${v231Check(s,date)}</div><p class="fm-sub">Send the message in WhatsApp, then tick Messaged. Message text is not stored.</p>`);
+  const f=document.getElementById('v231-message');
+  const draft=()=>{f.message.value=messageText(s,'Student absence',f.lang.value)+(f.lang.value==='Urdu'?'\n\nغیر حاضری کی تاریخ: ':'\n\nAttendance date: ')+date;};
+  draft();f.lang.onchange=draft;
+  f.onsubmit=e=>{e.preventDefault();const phone=phonePK(f.phone.value),message=f.message.value.trim();if(!phone||!message)return showToast('Enter a valid phone and message','alert-circle');window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');};
+  document.getElementById('v231-copy').onclick=async()=>{try{await navigator.clipboard.writeText(f.message.value);showToast('Message copied','check-circle');}catch{showToast('Select and copy the text manually','info');}};
   lucide.createIcons();
 }
 function v23Saved(date,records){const p=Object.values(records).filter(x=>x==='P').length,a=Object.values(records).filter(x=>x==='A').length,l=Object.values(records).filter(x=>x==='L').length;openFm('Attendance saved',`<p class="fm-sub">${fmt(date)} · Saved to cloud</p><div class="pro-grid">${metric('Present',p)}${metric('Absent',a)}${metric('Leave',l)}</div><div class="fm-actions">${buttonPro('Open weekly register',`v23OpenWeek('${date}')`,'')}${a?buttonPro('Review absent students',`v23OpenFollowups('${date}')`):''}${buttonPro('Return to dashboard','closeLifecycle()','outline')}</div>`);}
@@ -1983,7 +2018,10 @@ function v23Management(){
   return proPage('Class management',sections.map(([title,keys])=>`<section class="v23-section"><h3>${title}</h3><div class="dash-actions">${keys.map(key=>{const [icon,label,sub]=names[key];return `<button onclick="setView('${key}')" class="dash-action"><span class="dash-action-icon"><i data-lucide="${icon}"></i></span><span><div class="dash-action-title">${label}</div><div class="dash-action-sub">${sub}</div></span></button>`;}).join('')}</div></section>`).join(''));
 }
         Object.assign(window,{v23SetWeekDay,v23SetFilter,v23OpenFollowups,v23SetFollowDate,v23SetFollowFilter,v23ThisWeek,v23OpenWeek,todayForV23:today});
-        document.addEventListener('click',e=>{const b=e.target.closest('[data-v23-contact],[data-v23-history]');if(!b||!state.isLoggedIntoApp)return;if(b.dataset.v23Contact)v23OpenContact(b.dataset.v23Contact,b.dataset.v23Date);else{const st=byId(b.dataset.v23History);if(st)openFm('Contact history · '+st.name,v23HistoryMarkup(st.id));}});
+        document.addEventListener('click',e=>{const b=e.target.closest('[data-v23-contact]');if(b&&state.isLoggedIntoApp)v23OpenContact(b.dataset.v23Contact,b.dataset.v23Date);});
+        document.addEventListener('change',e=>{const el=e.target;if(el.matches('[data-v231-check]'))v231SaveCheck(el.dataset.v231Check,el.dataset.v231Date,el.checked);});
+        window.addEventListener('online',()=>{if(state.isLoggedIntoApp){render();v231RefreshDialog();}});
+        window.addEventListener('offline',()=>{if(state.isLoggedIntoApp){render();v231RefreshDialog();}});
 
         window.onload = () => { initAuth(); render(); };
     </script>
