@@ -1,3 +1,12 @@
+# v2.3.1 — Simple Guardian Messaging & Cloud Checkmarks
+
+- Replace local communication history with a manual, reversible Messaged checkbox stored as an optional per-student Boolean in the existing attendance document.
+- Use Firestore transactions for independent flag updates and the existing live listener for cross-device synchronization; offline/cache writes disabled.
+- Show A✓ in weekly register, with direct editable bilingual WhatsApp messaging and the same checkmark controls.
+- Remove calls, notes, outcome forms and individual contact history from Follow-ups; retain Contact Log and other existing features.
+- Clear obsolete local follow-up data without uploading it. Backup includes flags with attendance documents; restore remains missing-record-only.
+- JavaScript syntax and eleven simulated logic checks passed. Live Firebase permissions, rules and cross-device browser operation not verified. No live database changes or rule deployment performed.
+
 # v2.3 — Daily Workflow & Communication Update (review branch)
 
 - Preserve the existing application, Firebase configuration, collections and legacy views.

@@ -1,67 +1,54 @@
-# Faiza Masjid Attendance — v2.3
+# Faiza Masjid Attendance — v2.3.1
 
-**Daily Workflow & Communication Update**
+**Simple Guardian Messaging & Cloud Checkmarks**
 
-Current version of this branch: **v2.3** (review release). A single-teacher Quran class management application using Firebase Authentication and Cloud Firestore.
+Current version of this branch: **v2.3.1**. A single-teacher Quran class management application using Firebase Authentication and Cloud Firestore.
 
-## What's new in v2.3
+## What's new
 
-- Home dashboard keeps the original attendance action, class overview, reminders and alerts, with quick access to the weekly register and guardian follow-ups.
-- Bottom navigation: Home, Weekly, Follow-ups and More. The More tab opens categorized Class Management.
-- Weekly register: choose a week and day, filter saved attendance, and tap an absent mark to contact the relevant guardian directly.
-- Guardian follow-ups: review recorded absences by date, filter pending/contacted students, prepare English or Urdu WhatsApp messages, call guardians, and record contact attempts, outcomes and notes.
-- Individual contact history records the student, attendance date, contact timestamp, method, outcome and optional response. Opening a message or call does not automatically mark contact as completed.
-- Attendance-save summary links directly to the saved week's register or follow-up list.
+- Guardian Follow-ups has only Message and a reversible Messaged checkmark for each absent student.
+- Select a date, filter All / Pending / Messaged and see counts. Only saved absences qualify; holidays, approved leave, unrecorded marks and future dates are excluded.
+- Open an editable English or Urdu WhatsApp message with the student's guardian number and absence date. Send manually in WhatsApp, then tick the checkmark. Opening WhatsApp does not mark it sent.
+- Weekly Register shows A for absent and A✓ for absent and messaged. Tap either mark to open the same message and checkmark controls.
+- Checkmarks are stored in the existing Firestore attendance document, not local storage. Both devices and both views read the same live snapshot.
+- Calling remains in Contact Log. Follow-ups no longer record calls, outcomes, replies, remarks or communication history. The obsolete v2.3 local follow-up store is cleared when this version runs; no previous notes are uploaded.
 
-Holidays, approved leave, future dates and missing marks are not treated as actionable absences.
+## Database
 
-## Daily workflow
+No new Firebase project, collection or migration is required in the application. Existing configuration, authentication mapping, collection paths, student IDs and attendance data are retained. For each attendance date, the existing document may acquire an optional Boolean map:
 
-1. Open Home and mark today's attendance.
-2. Save attendance to the cloud.
-3. Open Weekly or Guardian Follow-ups from the save summary or bottom navigation.
-4. Select the attendance date and review absences.
-5. Contact guardians individually and record the actual outcome.
+```json
+{
+  "date": "2026-12-11",
+  "records": { "example-student-id": "A" },
+  "messaged": { "example-student-id": true }
+}
+```
 
-WhatsApp messages are sent manually by the teacher; there is no automatic or bulk sending.
+Only the selected student's nested Boolean is updated in a Firestore transaction, which verifies that the saved mark is still absent. A missing flag or false means not marked messaged. Unchecking stores false. Other students' flags, attendance marks and reasons are preserved. If attendance is corrected to a non-absence, the old checkmark is hidden; if corrected back to absence, its prior checkmark is retained.
 
-## Other included features
+Live snapshots synchronize updates. Offline or cached views display the last available state but disable checkmark writes. Failed writes are reported, not treated as success. No actual WhatsApp message, guardian response, contact method or timestamp is stored by the follow-up feature.
 
-- Student enrollment, lifecycle history, archiving, reactivation and milestones.
-- Daily, weekly and monthly attendance registers, leave planner and class holidays.
-- Certificate centre with issue, print/PDF, correction and void history. Existing certificate numbers are preserved; new certificates use internal references only.
-- Individual performance reports, optional temporary teacher assessments, annual reports and Excel exports.
-- Attendance alerts for consecutive absences, low monthly attendance and ended approved leave. Thresholds can be configured.
-- General bilingual message templates, guardian contact directory, local activity history, theme and Hijri date settings, optional certificate signature and backup reminders.
+**Firebase deployment prerequisite:** the deployed Firestore rules must allow the authorized teacher to read attendance and update the optional `messaged` map. Rules were not retrieved or modified. The existing anonymous Firebase authentication and client-side login do not independently establish secure teacher authorization; do not loosen rules to make this work. Review the existing rules and authentication before production use.
 
-## Setup and deployment
+## Setup and verification
 
-1. Download a fresh JSON backup from the existing website after all records have loaded.
-2. Keep `index.html` and the complete `assets/` directory together in the website root.
-3. Serve the files using a static web server (no build step). For example, run `python -m http.server 8000` in the project folder and open `http://localhost:8000`.
-4. Review the update before merging into the production branch. If using a separate test deployment, remember that the unchanged Firebase configuration still points to the same live database; avoid test writes to real records.
+1. Download a fresh JSON backup from the current portal after records load.
+2. Keep `index.html` and the entire `assets/` directory together. Serve using a static web server (for example `python -m http.server 8000`); no build step.
+3. Test on two signed-in devices using the same Firebase project and an authorized attendance record. The unchanged Firebase configuration points to the same live database even in a separate test deployment.
+4. Tick a student on one device, confirm A✓ and the Messaged filter on both devices, uncheck on the other and confirm both revert. Check that other attendance entries remain unchanged. Confirm offline writes are disabled and WhatsApp opening does not auto-tick.
+5. Review permissions and merge only after successful live testing.
 
-## Database and compatibility
+JavaScript syntax and eleven simulated checks passed, including independent checkmarks, undo, attendance preservation, exclusion of invalid absences, offline/cache handling, permission failure and concurrent attendance correction. Real browser and live Firebase operations, deployed security rules and two-device synchronization have not been verified.
 
-Existing Firebase configuration, app ID, authentication mapping and four collection names are unchanged. Existing student IDs, roll numbers, attendance records, certificates, leave and holiday records are retained. No migration runs on launch.
+## Backup compatibility
 
-**Guardian follow-up history currently uses browser-local storage.** It is not yet synchronized with Firebase, and is not included in the existing JSON backup. Permanent cloud storage, secure access rules and backup integration are planned for Phase 2. Clearing browser data may erase this local history.
+The existing JSON backup already exports complete attendance documents, including the optional `messaged` map. Restore validates Boolean checkmarks and imports them with missing attendance documents. As before, restore does not overwrite existing cloud documents; it will not restore a checkmark into an already-existing date. Older backups without `messaged` remain compatible.
 
-Existing backup format version 4 remains supported. Restore inserts missing cloud documents only; it does not overwrite existing records or restore missing fields in existing documents. Settings are exported for reference; uploaded signature preferences are not exported, but signed certificate snapshots are included in student records. Avoid storing sensitive official signatures. Device activity is not a cross-device audit log.
+## Existing functionality
 
-Attendance percentage in individual and annual reports is present divided by present plus absent; holidays and leave are excluded. Missing marks are not inferred. Historical saved marks are retained. Unknown enrollment dates can limit historic roster accuracy.
+Home dashboard, Weekly and Follow-ups navigation, categorized Class Management, enrollment and archive, daily/weekly/monthly attendance, leave and holidays, certificates and corrections, student and annual reports, Excel and print/PDF, attendance alerts, general WhatsApp templates, contact directory, activity history, theme, Hijri date and backup reminders remain available.
 
-## Verification status
-
-- JavaScript syntax check passed.
-- Eight simulated checks passed for absence detection, approved leave, holidays, unrecorded marks, future dates, attempted contacts, per-student/date history and loading safeguards.
-- Existing application views and Firebase configuration were preserved.
-- End-to-end browser operation, real Firebase authentication and saves, print/PDF and Excel exports have not been tested for this release.
-- Firebase security rules have not been verified. The existing anonymous authentication and client-side login model require a security review before expanding cloud storage.
-- No live database writes or historical WhatsApp attendance imports were performed during this update.
-
-## Version history
-
-See [CHANGELOG.md](CHANGELOG.md) for previous releases. Older README versions remain available through Git history.
+See [CHANGELOG.md](CHANGELOG.md) for earlier versions. Only one active README is maintained.
 
 Designed by HR Apex Studio.
