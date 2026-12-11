@@ -62,7 +62,7 @@
         .dash-action-sub { font-weight:500; color:#7b8f85; font-size:10px; margin-top:2px; }
         .session-bar { height:6px; border-radius:999px; overflow:hidden; background:#edf1ef; }
         .session-bar-fill { height:100%; border-radius:999px; background:#19a77a; }
-        .workspace-nav { padding:8px 12px max(9px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:repeat(5,1fr); border-top:1px solid #e1eae4; background:rgba(255,255,255,.98); z-index:55; box-shadow:0 -6px 22px rgba(15,53,38,.03); }
+        .workspace-nav { padding:8px 12px max(9px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid #e1eae4; background:rgba(255,255,255,.98); z-index:55; box-shadow:0 -6px 22px rgba(15,53,38,.03); }
         .nav-item { display:flex; flex-direction:column; align-items:center; gap:4px; border-radius:13px; padding:7px 2px; color:#7d948a; font-size:9px; font-weight:800; }
         .nav-item.active { color:#147952; background:#edf8f1; }
         .nav-item i { width:19px; height:19px; }
@@ -78,11 +78,28 @@
             .hero { padding:34px 40px; }
             .stat-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
             .dash-actions { grid-template-columns:repeat(4,minmax(0,1fr)); }
-            .workspace-nav { max-width:1180px; margin:0 auto; grid-template-columns:repeat(5,105px); justify-content:center; }
+            .workspace-nav { max-width:1180px; margin:0 auto; grid-template-columns:repeat(4,minmax(90px,150px)); justify-content:center; }
             .workspace-page { padding:30px !important; }
         }
         @media (max-width:420px) { .dash-action { gap:9px; padding:12px; } .dash-action-icon { width:34px; height:34px; } }
         @media (prefers-reduced-motion:reduce) { *, *:before, *:after { scroll-behavior:auto !important; transition-duration:0.01ms !important; animation-duration:0.01ms !important; } }
+
+        .v23-quick{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+        .v23-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:10px 0}
+        .v23-day{border:1px solid #dbeae1;border-radius:12px;padding:8px 2px;font-size:11px;font-weight:800;text-align:center;min-width:0}
+        .v23-day[aria-pressed="true"]{background:#16543f;color:#fff;border-color:#16543f}
+        .v23-day small{display:block;font-size:10px;font-weight:600}
+        .v23-selected{box-shadow:inset 0 0 0 1px #8fc9ad}
+        .v23-absence{cursor:pointer;outline:1px dashed #b91c1c;outline-offset:1px}
+        .v23-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+        .v23-controls select,.v23-controls input{border:1px solid #dbeae1;border-radius:10px;padding:9px;background:transparent;color:inherit;max-width:100%}
+        .v23-contacted{color:#16805e;font-weight:800}
+        .v23-section{margin:18px 0}
+        .v23-section h3{font-weight:800;font-size:14px;margin-bottom:10px}
+        .v23-history{padding:8px 0;border-top:1px solid #dbeae1;overflow-wrap:anywhere}
+        .fm-dark .v23-day,.fm-dark .v23-controls select,.fm-dark .v23-controls input,.fm-dark .v23-history{border-color:#36594d}
+        .fm-dark .v23-contacted{color:#84d7ae}
+        .v23-quick .dash-action{min-width:0}
     </style>
 </head>
 <body class="text-slate-900">
@@ -593,14 +610,14 @@
         };
 
         window.updateWeeklyStart = (val) => {
-            state.selectedWeekStart = getMonday(new Date(val)).toISOString().split('T')[0];
+            if(!validDate(val))return;state.selectedWeekStart = localDateString(getMonday(new Date(val+'T12:00:00')));v23WeekDay=val;v23Filter='all';
             render();
         };
 
         window.changeWeek = (offset) => {
-            let current = new Date(state.selectedWeekStart);
+            let current = new Date(state.selectedWeekStart+'T12:00:00');
             current.setDate(current.getDate() + (offset * 7));
-            state.selectedWeekStart = current.toISOString().split('T')[0];
+            state.selectedWeekStart = localDateString(current);v23WeekDay='';v23Filter='all';
             render();
         };
 
@@ -640,7 +657,7 @@
             try {
                 await setDoc(doc(db,'artifacts',appId,'public','data',cols.attendance,date),{date,records,reasons},{merge:true});
                 logPro('Attendance saved',date+' · '+Object.keys(records).length+' student marks');showToast('Saved to Cloud','cloud-upload');
-                state.attendanceSaving=false;setView('dashboard');
+                state.attendanceSaving=false;setView('dashboard');v23Saved(date,records);
             } catch(e) { showToast('Save not confirmed. Please retry.','alert-circle'); }
             finally {state.attendanceSaving=false;render();}
         };
@@ -1185,18 +1202,6 @@
                         return sum + (values.length ? values.filter(v => v === 'P').length / values.length : 0);
                       }, 0) / recentDays.length * 100)
                     : null;
-                const links = [
-                    ['mark-attendance','calendar-check','Attendance','Mark daily register'],
-                    ['manage-students','users','Students','Manage enrollment'],
-                    ['student-archive','archive','Student archive',`${state.students.filter(s=>!isActive(s)).length} former students`],
-                    ['weekly-register','calendar-range','Weekly register','Browse each week'],
-                    ['reports','chart-column','Monthly reports','View & export data'],
-                    ['contact-log','phone-call','Contact log','Guardian numbers'],
-                    ['leave-planner','calendar-heart','Leave planner','Scheduled student leave'],
-                    ['class-holidays','calendar-days','Class holidays','Manage days off'],
-                    ['backup','database-backup','Backup & restore','Safeguard records'],
-                    ['certificate-centre','award','Certificate centre','Issue & manage'],['individual-report','file-text','Student reports','Individual performance'],['annual-report','chart-no-axes-combined','Annual report','Teaching summary'],['guardian-message','message-circle','WhatsApp templates','Guardian communication'],['activity','history','Activity history','Recent changes'],['settings','settings','Settings','Appearance & preferences']
-                ];
                 container.innerHTML = `
                     <div class="dashboard-shell">
                         <header class="flex items-center justify-between gap-3 mb-5">
@@ -1204,7 +1209,7 @@
                                 <div class="w-10 h-10 rounded-2xl bg-[#194e3b] text-white flex items-center justify-center flex-shrink-0"><i data-lucide="book-open" class="w-5 h-5"></i></div>
                                 <div class="min-w-0">
                                     <div class="font-black text-[#183f31] text-sm tracking-tight truncate">Faiza Masjid</div>
-                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.2.1</div>
+                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.3</div>
                                 </div>
                             </div>
                             <button onclick="handleLogout()" title="Log out" aria-label="Log out" class="bg-white border border-[#e2ebe5] rounded-2xl p-3 text-[#60796b] hover:text-red-600"><i data-lucide="log-out" class="w-4 h-4"></i></button>
@@ -1217,6 +1222,10 @@
                                 <button onclick="openTodayAttendance()" class="hero-button"><i data-lucide="check-check" class="w-4 h-4"></i> Mark today's attendance <i data-lucide="arrow-up-right" class="w-4 h-4"></i></button>
                             </div>
                         </section>
+                        <div class="dash-actions v23-quick mb-5">
+                            <button onclick="setView('weekly-register')" class="dash-action"><span class="dash-action-icon"><i data-lucide="calendar-range"></i></span><span><div class="dash-action-title">Weekly register</div><div class="dash-action-sub">Review saved attendance</div></span></button>
+                            <button onclick="v23OpenFollowups()" class="dash-action"><span class="dash-action-icon"><i data-lucide="message-circle"></i></span><span><div class="dash-action-title">Guardian follow-ups</div><div class="dash-action-sub">${v23Ready()?(v23Absent(today).length+' absent today'):'Loading attendance…'}</div></span></button>
+                        </div>
                         <div class="flex items-center justify-between mb-3">
                             <h2 class="page-title text-[17px] font-extrabold text-[#193d32]">Class overview</h2>
                             <span class="subtle-badge">${navigator.onLine ? 'Cloud connected' : 'Offline mode'}</span>
@@ -1227,14 +1236,7 @@
                             <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="check-circle-2" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">TODAY</span></div><div class="stat-value text-[#1c3b2f]">${todayRecord ? todayPresent : '—'}</div><div class="stat-label">Present ${todayRecord ? `· ${todayAbsent} absent` : '· not saved yet'}</div></div>
                             <div class="stat-card"><div class="flex items-center justify-between mb-3"><i data-lucide="trending-up" class="w-4 h-4 text-[#218c65]"></i><span class="text-[9px] text-[#93a79a] font-bold">RECENT</span></div><div class="stat-value text-[#1c3b2f]">${attendanceRate === null ? '—' : attendanceRate + '%'}</div><div class="stat-label">Average last ${recentDays.length} saved days</div></div>
                         </div>
-                        ${dashboardPro()}<h2 class="page-title text-[17px] font-extrabold text-[#193d32] mb-3">Workspace</h2>
-                        <div class="dash-actions mb-7">
-                            ${links.map(([view, icon, title, sub]) => `
-                              <button onclick="setView('${view}')" class="dash-action">
-                                <span class="dash-action-icon"><i data-lucide="${icon}" class="w-[19px] h-[19px]"></i></span>
-                                <span class="min-w-0"><div class="dash-action-title">${title}</div><div class="dash-action-sub">${sub}</div></span>
-                              </button>`).join('')}
-                        </div>
+                        ${dashboardPro()}
                         <div class="panel p-5 sm:p-6">
                             <div class="flex justify-between items-center gap-2 mb-4">
                                 <div><h2 class="page-title font-extrabold text-[17px] text-[#193d32]">Recent register</h2><p class="text-[11px] text-[#809489] mt-1">Attendance from saved sessions</p></div>
@@ -1247,9 +1249,11 @@
                                 return `<div class="grid grid-cols-[88px_1fr_45px] sm:grid-cols-[115px_1fr_45px] gap-3 items-center"><div class="text-[11px] font-bold text-[#567466]">${new Date(day.date + 'T12:00:00').toLocaleDateString('en-PK',{day:'numeric',month:'short'})}</div><div class="session-bar"><div class="session-bar-fill" style="width:${percent}%"></div></div><div class="text-right text-[11px] font-extrabold text-[#214a39]">${percent}%</div></div>`;
                               }).join('')}</div>` : `<div class="text-center py-8"><i data-lucide="calendar-clock" class="w-7 h-7 mx-auto mb-3 text-[#91b5a2]"></i><p class="font-bold text-[#547464] text-xs">No attendance days saved yet</p><p class="text-[11px] text-[#8ca297] mt-1">Your recent sessions will appear here.</p></div>`}
                         </div>
-                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.2</div>
+                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.3</div>
                     </div>
                 `;
+            } else if(state.view==='class-management'){container.innerHTML=v23Management();
+            } else if(state.view==='guardian-followups'){container.innerHTML=v23Followups();
             } else if(state.view==='certificate-centre'){container.innerHTML=centreMarkup();
             } else if(state.view==='individual-report'){container.innerHTML=reportsProMarkup();
             } else if(state.view==='annual-report'){container.innerHTML=annualPage();
@@ -1440,13 +1444,13 @@
                     </div>
                 `;
             } else if (state.view === 'weekly-register') {
-                const start = new Date(state.selectedWeekStart);
+                const start = new Date(state.selectedWeekStart+'T12:00:00');
                 const days = [];
                 const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
                 for (let i = 0; i < 7; i++) {
-                    const next = new Date(start.getTime() + i * 24 * 3600000);
+                    const next = new Date(start);next.setDate(start.getDate()+i);
                     days.push({
-                        dateStr: next.toISOString().split('T')[0],
+                        dateStr: localDateString(next),
                         dayLabel: dayNames[i],
                         dayNum: next.getDate()
                     });
@@ -1472,6 +1476,7 @@
                             <button onclick="changeWeek(1)" class="p-1 bg-white/20 rounded-lg hover:bg-white/30"><i data-lucide="chevron-right" class="w-5 h-5"></i></button>
                         </div>
 
+                        ${v23WeeklyControls(days)}
                         <!-- Grid Table Scrollable Container -->
                         <div class="bg-white rounded-[28px] border border-slate-100 shadow-xl overflow-hidden p-4">
                             <div class="overflow-x-auto">
@@ -1483,7 +1488,7 @@
                                             ${days.map(d => {
                                                 const isHoliday = getActiveHoliday(d.dateStr);
                                                 return `
-                                                    <th class="py-3 text-center min-w-[36px] ${isHoliday ? 'bg-slate-50' : ''}">
+                                                    <th class="py-3 text-center min-w-[36px] ${isHoliday ? 'bg-slate-50' : ''} ${d.dateStr===v23WeekDay?'v23-selected':''}">
                                                         <p class="text-[9px] font-black text-slate-400 uppercase leading-none">${d.dayLabel}</p>
                                                         <p class="text-[11px] font-extrabold text-slate-700 leading-none mt-1">${d.dayNum}</p>
                                                     </th>
@@ -1492,13 +1497,13 @@
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">
-                                        ${rangeStudents(days[0].dateStr,days[6].dateStr).map(s => {
+                                        ${rangeStudents(days[0].dateStr,days[6].dateStr).filter(s=>v23Filter==='all'||(v23Filter==='U'?v23Status(s.id,v23WeekDay)==='-':v23Status(s.id,v23WeekDay)===v23Filter)).map(s => {
                                             return `
                                                 <tr>
-                                                    <td class="py-4 font-black text-emerald-700 text-xs">${s.rollNo}</td>
+                                                    <td class="py-4 font-black text-emerald-700 text-xs">${esc(s.rollNo)}</td>
                                                     <td class="py-4 px-2 font-bold text-slate-800 text-xs truncate max-w-[110px]">
-                                                        <p class="truncate leading-none">${s.name}</p>
-                                                        <p class="text-[8px] text-slate-400 uppercase truncate mt-1 font-semibold">${s.fatherName}</p>
+                                                        <p class="truncate leading-none">${esc(s.name)}</p>
+                                                        <p class="text-[8px] text-slate-400 uppercase truncate mt-1 font-semibold">${esc(s.fatherName)}</p>
                                                     </td>
                                                     ${days.map(d => {
                                                         const isHoliday = getActiveHoliday(d.dateStr);
@@ -1512,7 +1517,7 @@
                                                         if (isHoliday) {
                                                             badgeClass = "bg-slate-100 text-slate-400 text-[10px] font-black rounded-lg w-7 h-7 flex items-center justify-center mx-auto";
                                                             displayText = "H";
-                                                            titleAttr = `title="Holiday: ${isHoliday.label || 'Planned Off'}"`;
+                                                            titleAttr = `title="Holiday: ${esc(isHoliday.label || 'Planned Off')}"`;
                                                         } else if (status === 'P') {
                                                             badgeClass = "bg-green-100 text-green-700 text-[10px] font-black rounded-lg w-7 h-7 flex items-center justify-center mx-auto";
                                                         } else if (status === 'A') {
@@ -1522,12 +1527,12 @@
                                                             const activeLeave = getActiveLeave(s.id, d.dateStr);
                                                             const dailyReason = record?.reasons?.[s.id];
                                                             const reason = dailyReason || (activeLeave ? activeLeave.reason : "");
-                                                            titleAttr = `title="Reason: ${reason || 'Not specified'}"`;
+                                                            titleAttr = `title="Reason: ${esc(reason || 'Not specified')}"`;
                                                         }
                                                         
                                                         return `
-                                                            <td class="py-2.5 text-center ${isHoliday ? 'bg-slate-50/50' : ''}">
-                                                                <span class="${badgeClass}" ${titleAttr}>${displayText}</span>
+                                                            <td class="py-2.5 text-center ${isHoliday ? 'bg-slate-50/50' : ''} ${d.dateStr===v23WeekDay?'v23-selected':''}">
+                                                                ${v23Status(s.id,d.dateStr)==='A'&&v23Ready()?`<button type="button" class="${badgeClass} v23-absence" data-v23-contact="${esc(s.id)}" data-v23-date="${d.dateStr}" aria-label="Contact guardian of ${esc(s.name)} for ${d.dateStr}" title="Contact guardian">A</button>`:`<span class="${badgeClass}" ${titleAttr}>${displayText}</span>`}
                                                             </td>
                                                         `;
                                                     }).join('')}
@@ -1821,15 +1826,9 @@
                 nav.innerHTML = '';
                 return;
             }
-            const items = [
-                ['dashboard','house','Home'],
-                ['mark-attendance','calendar-check','Attendance'],
-                ['manage-students','users','Students'],
-                ['reports','chart-column','Reports'],
-                ['backup','database','Backup']
-            ];
+            const items=[['dashboard','house','Home'],['weekly-register','calendar-range','Weekly'],['guardian-followups','message-circle','Follow-ups'],['class-management','grid-2x2','More']];
             nav.classList.remove('hidden');
-            const active = state.view==='student-archive' ? 'manage-students' : ['backup','class-holidays','leave-planner','contact-log','weekly-register'].includes(state.view) ? 'backup' : state.view;
+            const active=items.some(i=>i[0]===state.view)?state.view:'class-management';
             nav.innerHTML = items.map(([view,icon,label]) => `<button type="button" onclick="setView('${view}')" class="nav-item ${active === view ? 'active' : ''}" aria-label="${label}" ${active === view ? 'aria-current="page"' : ''}><i data-lucide="${icon}"></i><span>${label}</span></button>`).join('');
         }
 
@@ -1934,6 +1933,57 @@
         function messageForm(id){return `<form id="pro-msg-form" onsubmit="event.preventDefault();proWhatsApp()">${fmField('Student',`<select name="student" onchange="proMessageRefresh()">${reportStudentOptions()}</select>`)}${fmField('Template',`<select name="kind" onchange="proMessageRefresh()">${options(messageKinds)}</select>`)}${fmField('Language',`<select name="lang" onchange="proMessageRefresh()">${options(['English','Urdu'])}</select>`)}${fmField('Guardian phone','<input name="phone" type="tel">')}${fmField('Message','<textarea name="message" rows="8" required></textarea>')}<div class="fm-actions"><button class="fm-btn" type="submit">Open WhatsApp</button>${buttonPro('Copy','proCopyMessage()','outline')}</div><p class="fm-sub">Review details and send manually. No automatic messages.</p></form>`;}
         function openMessage(id){openFm('Guardian communication',messageForm(id));const f=document.getElementById('pro-msg-form');if(id)f.student.value=id;proMessageRefresh();}
         function activityMarkup(){return proPage('Activity history',`<p class="fm-sub">This device only · up to 1,000 recent actions since v2.2. Not an audit log. Included in JSON backups.</p>${proActivity.map(a=>`<div class="fm-row"><strong>${esc(a.action)}</strong><p class="fm-sub">${esc(a.detail)} · ${esc(new Date(a.at).toLocaleString())}</p></div>`).join('')||'<p class="fm-sub">No activity recorded yet.</p>'}`);}
+
+
+        // v2.3: daily workflow; no Firestore schema changes.
+        let v23WeekDay='',v23Filter='all',v23FollowDate=today(),v23FollowFilter='all';
+        let v23HistoryData=v23ReadHistory();
+function v23Ready(){return state.studentsReady&&state.attendanceReady&&state.holidaysReady&&state.leavesReady;}
+function v23Status(id,date){if(!validDate(date)||date>today())return '-';if(getActiveHoliday(date))return 'H';const raw=state.allAttendance.find(d=>d.date===date)?.records?.[id];if(raw==='A'&&getActiveLeave(id,date))return 'L';return ['P','A','L'].includes(raw)?raw:'-';}
+function v23Absent(date){if(!v23Ready())return [];return state.students.filter(s=>v23Status(s.id,date)==='A');}
+function v23History(id,date){return v23HistoryData.filter(x=>x.studentId===id&&(!date||x.attendanceDate===date)).sort((a,b)=>b.at.localeCompare(a.at));}
+function v23Done(id,date){return v23History(id,date).some(x=>x.status==='contacted');}
+function v23ReadHistory(){try{const a=JSON.parse(localStorage.getItem('faiza-v23-followups')||'[]');return Array.isArray(a)?a.filter(x=>x&&typeof x.studentId==='string'&&validDate(x.attendanceDate)&&typeof x.at==='string'&&['contacted','attempted'].includes(x.status)):[];}catch{return [];}}
+function v23SetWeekDay(date){if(validDate(date)){v23WeekDay=date;render();}}
+function v23SetFilter(value){if(['all','A','P','L','U'].includes(value)){v23Filter=value;render();}}
+function v23OpenFollowups(date){v23FollowDate=validDate(date)&&date<=today()?date:today();v23FollowFilter='all';if(fmDialog().open)window.closeLifecycle();window.setView('guardian-followups');}
+function v23SetFollowDate(date){if(validDate(date)&&date<=today()){v23FollowDate=date;render();}}
+function v23SetFollowFilter(value){if(['all','pending','contacted'].includes(value)){v23FollowFilter=value;render();}}
+function v23WeeklyControls(days){
+  if(!days.some(d=>d.dateStr===v23WeekDay))v23WeekDay=days.some(d=>d.dateStr===today())?today():days[0].dateStr;
+  const absent=v23Absent(v23WeekDay),record=state.allAttendance.find(d=>d.date===v23WeekDay);
+  const counts=['P','A','L'].map(k=>state.students.filter(s=>v23Status(s.id,v23WeekDay)===k).length);
+  return `<section class="fm-row"><div class="pro-row"><strong>Review a day</strong>${buttonPro('This week','v23ThisWeek()','outline')}</div><div class="v23-days">${days.map(d=>`<button type="button" class="v23-day" aria-pressed="${d.dateStr===v23WeekDay}" onclick="v23SetWeekDay('${d.dateStr}')">${d.dayLabel}<small>${d.dayNum}</small></button>`).join('')}</div><p class="fm-sub">${fmt(v23WeekDay)} · ${!v23Ready()?'Loading records…':getActiveHoliday(v23WeekDay)?'Class holiday':v23WeekDay>today()?'Future date':!record?'No saved attendance':`${counts[0]} present · ${counts[1]} absent · ${counts[2]} leave`}</p><div class="v23-controls"><label for="v23-week-filter">Filter students</label><select id="v23-week-filter" onchange="v23SetFilter(this.value)">${[['all','All students'],['A','Absent'],['P','Present'],['L','Leave'],['U','Unrecorded / not enrolled']].map(([v,l])=>`<option value="${v}" ${v===v23Filter?'selected':''}>${l}</option>`).join('')}</select>${absent.length?buttonPro('Contact '+absent.length+' absent students',`v23OpenFollowups('${v23WeekDay}')`):''}</div><p class="fm-sub">Tap an absent (A) cell to contact that student’s guardian. Missing marks are not absences.</p></section>`;
+}
+function v23ThisWeek(){state.selectedWeekStart=localDateString(getMonday(new Date()));v23WeekDay=today();v23Filter='all';render();}
+function v23HistoryMarkup(id){const history=v23History(id);return history.length?history.map(x=>`<div class="v23-history"><strong>${x.status==='contacted'?'Contacted':'Attempted'} · ${esc(x.method||'Other')}</strong><p class="fm-sub">Attendance ${fmt(x.attendanceDate)} · logged ${esc(new Date(x.at).toLocaleString('en-PK'))}</p>${x.response?`<p>${esc(x.response)}</p>`:''}</div>`).join(''):'<p class="fm-sub">No follow-ups recorded on this device.</p>';}
+function v23ContactButton(s,date,label='Contact guardian'){return `<button type="button" class="fm-btn outline" data-v23-contact="${esc(s.id)}" data-v23-date="${esc(date)}">${label}</button>`;}
+function v23Followups(){
+  if(!v23Ready())return proPage('Guardian follow-ups','<p class="fm-sub">Loading attendance and student records…</p>');
+  const date=v23FollowDate,students=v23Absent(date),done=students.filter(s=>v23Done(s.id,date)).length;
+  const shown=students.filter(s=>v23FollowFilter==='all'||((v23FollowFilter==='contacted')===v23Done(s.id,date)));
+  return proPage('Guardian follow-ups',`<section class="fm-row"><div class="v23-controls"><label for="v23-follow-date">Attendance date</label><input id="v23-follow-date" type="date" value="${date}" max="${today()}" onchange="v23SetFollowDate(this.value)">${buttonPro('Today','v23SetFollowDate(todayForV23())','outline')}</div><p class="fm-sub">Based on saved absence marks, excluding holidays and approved leave. Follow-up history is stored on this device until secure Firebase integration is ready.</p><div class="pro-grid">${metric('Absent',students.length)}${metric('Pending',students.length-done)}${metric('Contacted',done)}</div><div class="v23-controls"><label for="v23-follow-filter">Show</label><select id="v23-follow-filter" onchange="v23SetFollowFilter(this.value)">${[['all','All absent students'],['pending','Pending'],['contacted','Contacted']].map(([v,l])=>`<option value="${v}" ${v===v23FollowFilter?'selected':''}>${l}</option>`).join('')}</select>${buttonPro('Weekly register',`v23OpenWeek('${date}')`,'outline')}${buttonPro('Attendance alerts',"setView('alerts')",'outline')}</div></section>${shown.map(s=>{const h=v23History(s.id,date),last=h[0];return `<div class="fm-row"><div class="pro-row"><strong>${esc(s.name)}</strong><span class="${v23Done(s.id,date)?'v23-contacted':'fm-sub'}">${v23Done(s.id,date)?'Contacted':last?'Attempted · pending':'Pending'}</span></div><p class="fm-sub">Roll ${esc(s.rollNo)} · ${esc(s.contactRelation||'Guardian')}${phonePK(s.contactNo)?' · Phone available':' · No valid phone saved'}</p>${last?.response?`<p class="fm-sub">${esc(last.response)}</p>`:''}<div class="fm-actions">${v23ContactButton(s,date)}<button type="button" class="fm-btn outline" data-v23-history="${esc(s.id)}">History</button></div></div>`;}).join('')||`<div class="fm-row fm-sub">${date>today()?'Future date':getActiveHoliday(date)?'Class holiday':!state.allAttendance.some(d=>d.date===date)?'No saved attendance for this date.':students.length?'No students match this filter.':'No recorded absences for this date.'}</div>`}`);
+}
+function v23OpenWeek(date){if(validDate(date)){state.selectedWeekStart=localDateString(getMonday(new Date(date+'T12:00:00')));v23WeekDay=date;v23Filter='all';if(fmDialog().open)window.closeLifecycle();window.setView('weekly-register');}}
+function v23OpenContact(id,date){
+  const s=byId(id);if(!s||!v23Ready()||v23Status(id,date)!=='A')return showToast('No saved absence for this student and date','info');
+  openFm('Guardian follow-up',`<p class="fm-sub">${esc(s.name)} · Absent ${fmt(date)}. Review the message and send it manually.</p>${messageForm(id)}<div class="fm-actions"><button type="button" class="fm-btn outline" id="v23-call">Call guardian</button></div><div class="fm-row"><h3>Record contact outcome</h3><form id="v23-outcome"><label class="fm-field">Method<select name="method"><option>WhatsApp</option><option>Phone call</option><option>In person</option><option>Other</option></select></label><label class="fm-field">Outcome<select name="status"><option value="contacted">Contacted</option><option value="attempted">Attempted / no response</option></select></label><label class="fm-field">Guardian response / note (optional)<textarea name="response" rows="3" maxlength="500"></textarea></label><button class="fm-btn" type="submit">Save outcome</button></form><p class="fm-sub">Opening WhatsApp or calling does not mark the student as contacted. Only save an actual outcome. Device-only history.</p></div><h3>Recent history</h3><div id="v23-dialog-history">${v23HistoryMarkup(id)}</div>`);
+  const form=document.getElementById('pro-msg-form');form.student.value=id;form.student.disabled=true;
+  form.kind.value='Student absence';window.proMessageRefresh();
+  const dated=()=>{window.proMessageRefresh();if(['Student absence','Repeated absence'].includes(form.kind.value)){form.message.value+=(form.lang.value==='Urdu'?'\n\nغیر حاضری کی تاریخ: ':'\n\nAttendance date: ')+date;}};
+  form.kind.onchange=dated;form.lang.onchange=dated;dated();
+  document.getElementById('v23-call').onclick=()=>{const phone=phonePK(form.phone.value);if(!phone)return showToast('Enter a valid guardian phone','alert-circle');window.location.href='tel:+'+phone;};
+  document.getElementById('v23-outcome').onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.currentTarget));if(!v23Ready()||v23Status(id,date)!=='A')return showToast('Attendance has changed; reopen the follow-up','alert-circle');const next=[{studentId:id,attendanceDate:date,at:new Date().toISOString(),method:v.method,status:v.status,response:String(v.response||'').trim().slice(0,500)},...v23HistoryData];try{localStorage.setItem('faiza-v23-followups',JSON.stringify(next));v23HistoryData=next;}catch{return showToast('History could not be stored on this device','alert-circle');}document.getElementById('v23-dialog-history').innerHTML=v23HistoryMarkup(id);e.currentTarget.response.value='';render();showToast('Follow-up saved on this device','check-circle');};
+  lucide.createIcons();
+}
+function v23Saved(date,records){const p=Object.values(records).filter(x=>x==='P').length,a=Object.values(records).filter(x=>x==='A').length,l=Object.values(records).filter(x=>x==='L').length;openFm('Attendance saved',`<p class="fm-sub">${fmt(date)} · Saved to cloud</p><div class="pro-grid">${metric('Present',p)}${metric('Absent',a)}${metric('Leave',l)}</div><div class="fm-actions">${buttonPro('Open weekly register',`v23OpenWeek('${date}')`,'')}${a?buttonPro('Review absent students',`v23OpenFollowups('${date}')`):''}${buttonPro('Return to dashboard','closeLifecycle()','outline')}</div>`);}
+function v23Management(){
+  const sections=[['Students & learning',['manage-students','student-archive','certificate-centre','individual-report']],['Attendance & reports',['mark-attendance','reports','leave-planner','class-holidays','annual-report']],['Guardian communication',['guardian-message','contact-log','alerts']],['System',['backup','activity','settings']]];
+  const names={ 'manage-students':['users','Students','Manage enrollment'],'student-archive':['archive','Student archive','Former students'],'certificate-centre':['award','Certificate centre','Issue & manage'],'individual-report':['file-text','Student reports','Individual performance'],'mark-attendance':['calendar-check','Daily attendance','Mark or review a date'],'reports':['chart-column','Monthly reports','View & export data'],'leave-planner':['calendar-heart','Leave planner','Scheduled student leave'],'class-holidays':['calendar-days','Class holidays','Manage days off'],'annual-report':['chart-no-axes-combined','Annual report','Teaching summary'],'guardian-message':['message-circle','WhatsApp templates','General guardian messages'],'contact-log':['phone-call','Contact log','Guardian numbers'],'alerts':['bell','Attendance alerts','Students needing attention'],'backup':['database-backup','Backup & restore','Safeguard records'],'activity':['history','Activity history','Recent changes'],'settings':['settings','Settings','Appearance & preferences']};
+  return proPage('Class management',sections.map(([title,keys])=>`<section class="v23-section"><h3>${title}</h3><div class="dash-actions">${keys.map(key=>{const [icon,label,sub]=names[key];return `<button onclick="setView('${key}')" class="dash-action"><span class="dash-action-icon"><i data-lucide="${icon}"></i></span><span><div class="dash-action-title">${label}</div><div class="dash-action-sub">${sub}</div></span></button>`;}).join('')}</div></section>`).join(''));
+}
+        Object.assign(window,{v23SetWeekDay,v23SetFilter,v23OpenFollowups,v23SetFollowDate,v23SetFollowFilter,v23ThisWeek,v23OpenWeek,todayForV23:today});
+        document.addEventListener('click',e=>{const b=e.target.closest('[data-v23-contact],[data-v23-history]');if(!b||!state.isLoggedIntoApp)return;if(b.dataset.v23Contact)v23OpenContact(b.dataset.v23Contact,b.dataset.v23Date);else{const st=byId(b.dataset.v23History);if(st)openFm('Contact history · '+st.name,v23HistoryMarkup(st.id));}});
 
         window.onload = () => { initAuth(); render(); };
     </script>
