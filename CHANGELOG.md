@@ -1,3 +1,12 @@
+# v2.3 — Daily Workflow & Communication Update (review branch)
+
+- Preserve the existing application, Firebase configuration, collections and legacy views.
+- Dashboard quick access, four-tab bottom navigation and categorized Class Management.
+- Weekly date selection and attendance filters; contact guardians directly from recorded absence cells. Holidays, approved leave and unrecorded marks are not actionable absences.
+- Guardian follow-up list, bilingual messages, calls, manually confirmed outcomes and student history. History is device-local pending secure Firebase integration; not included in existing cloud backups.
+- Attendance-save summary links to weekly register and follow-ups for the saved date.
+- JavaScript syntax and eight simulated logic checks passed. Browser navigation and real Firebase operations not tested. No historical WhatsApp data imported; no database rules or collections changed.
+
 # v2.2.1 — login hotfix
 
 - Fix dashboard date string incorrectly called as a function after login.
