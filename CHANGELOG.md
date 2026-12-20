@@ -1,3 +1,11 @@
+# v2.3.2 — Guardian messages and weekly absence summaries
+
+- Restore the message purpose selector in Weekly Register and Guardian Follow-ups with nine editable English and Urdu options.
+- Suggest repeated absence after two or more absences in the previous Monday–Sunday register week. Show the dates, absence totals, consecutive absences and last attendance.
+- Keep register and follow-up scroll positions during live updates and manual checkmark changes.
+- Add manual Next pending student navigation and live progress. Keep the existing per-student, per-date Firestore checkmark. No message history or schema change.
+- Align the README, browser title and dashboard version labels.
+
 # v2.3.1 — Simple Guardian Messaging & Cloud Checkmarks
 
 - Replace local communication history with a manual, reversible Messaged checkbox stored as an optional per-student Boolean in the existing attendance document.
