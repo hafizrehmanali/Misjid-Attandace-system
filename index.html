@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Faiza Masjid • Attendance Portal v2.2.1</title>
+    <title>Faiza Masjid • Attendance Portal v2.3.2</title>
     <meta name="theme-color" content="#102e29">
     <meta name="description" content="Teacher attendance workspace for Faiza Masjid.">
     <link rel="stylesheet" href="./assets/tailwind.css">
@@ -106,6 +106,38 @@
         .fm-dark .v23-day,.fm-dark .v23-controls select,.fm-dark .v23-controls input{border-color:#36594d}
         .fm-dark .v23-contacted{color:#84d7ae}
         .v23-quick .dash-action{min-width:0}
+        .guardian-header{border-radius:16px;background:#eef7f2;padding:12px 14px;overflow-wrap:anywhere}
+        .guardian-header strong{font-size:16px}
+        .guardian-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:10px 0}
+        .guardian-stats span{display:flex;flex-direction:column-reverse;font-size:11px;text-align:center}
+        .guardian-stats b{font-size:18px;line-height:1.3;font-variant-numeric:tabular-nums}
+        .guardian-fields{display:grid;grid-template-columns:minmax(96px,1fr) minmax(0,2fr);gap:10px}
+        .guardian-form .fm-field{margin:10px 0 0;min-width:0}
+        .guardian-form .fm-field label{margin:0}
+        .guardian-form .fm-field :is(input,select,textarea){display:block;font-weight:400;margin-top:4px;padding:10px}
+        .guardian-form .fm-field textarea{line-height:1.55;resize:vertical}
+        .guardian-form .fm-field textarea[dir=rtl]{font-size:17px;line-height:1.8}
+        .guardian-form .fm-sub:not(:empty){margin-top:6px}
+        .guardian-form .fm-actions{margin-top:10px}
+        .guardian-form .fm-btn{flex:1}
+        .guardian-footer{border-top:1px solid #c2d9cf;margin-top:16px;padding-top:12px}
+        .guardian-footer .fm-sub{margin-top:6px}
+        .guardian-footer button:disabled{cursor:default}
+        .fm-dark .guardian-header{background:#223f33}
+        .fm-dialog:has(.guardian-form) .fm-sub{color:#496957}
+        .fm-dark .fm-dialog:has(.guardian-form) .fm-sub{color:#b0cdbd}
+        @media(max-width:520px){
+          .fm-dialog:has(.guardian-form){padding:14px;width:96vw;max-height:94dvh}
+          .guardian-header{padding:10px}
+          .guardian-form .fm-field :is(input,textarea){font-size:16px}
+          .guardian-footer .pro-row{gap:4px}
+          .guardian-footer button{flex:auto;padding:10px 6px}
+        }
+        @media(max-width:380px){
+          .guardian-fields{display:block}
+          .guardian-stats{grid-template-columns:repeat(2,1fr)}
+          .guardian-stats span{flex-direction:row;gap:6px;align-items:center}
+        }
     </style>
 </head>
 <body class="text-slate-900">
@@ -178,6 +210,7 @@
     <dialog id="fm-dialog" class="fm-dialog" aria-labelledby="fm-title"><div class="fm-head"><h2 id="fm-title">Student profile</h2><button class="fm-btn outline" onclick="closeLifecycle()" aria-label="Close student dialog">Close</button></div><div id="fm-content"></div></dialog>
     <div id="fm-print" class="fm-print-area" aria-hidden="true"></div>
     <script type="module">
+        import {purposes,absenceSummary,suggestedPurpose,nextPending,messageText} from './assets/guardian.mjs';
         import {defaults,stats,alerts,yearly,hijri,phonePK,signatureValid} from './assets/professional.mjs';
         import {departureReasons,courseTypes,esc,lifecycle,isActive,enrolledOn,overlaps,fmt,duration,validDate,applyLifecycle,certificateMarkup} from './assets/lifecycle.mjs';
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -348,8 +381,8 @@
                 state.allAttendance = snap.docs.map(d => ({ ...d.data(), date: d.id }));
                 state.attendanceReady = true;
                 v231CloudStatus=snap.metadata.fromCache?'cache':'live';
-                renderFromListener();v231RefreshDialog();
-            },()=>{v231CloudStatus='error';state.attendanceReady=false;renderFromListener();v231RefreshDialog();showToast('Attendance sync failed. Reconnect or sign in again.','alert-circle');});
+                renderFromListener();
+            },()=>{v231CloudStatus='error';state.attendanceReady=false;renderFromListener();showToast('Attendance sync failed. Reconnect or sign in again.','alert-circle');});
 
             const unsubHolidays = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', cols.holidays), (snap) => {
                 state.holidays = snap.docs.map(d => ({ id: d.id, ...d.data() }));state.holidaysReady=true;
@@ -364,7 +397,12 @@
             unsubs = [unsubStudents, unsubAtt, unsubHolidays, unsubLeaves];
         }
 
-        function renderFromListener(){if(['individual-report','guardian-message','settings'].includes(state.view)&&document.querySelector('#pro-report-form,#pro-msg-form,#pro-settings-form'))return;render();}
+        function renderFromListener(){
+            document.getElementById('pro-msg-form')?.refreshAttendance?.();
+            v231RefreshDialog();
+            if(['individual-report','guardian-message','settings'].includes(state.view)&&document.querySelector('#pro-report-form,#pro-msg-form,#pro-settings-form'))return;
+            render();
+        }
         function getActiveLeave(studentId, dateStr) {
             return (state.leaves || []).find(l => l.studentId === studentId && dateStr >= l.startDate && dateStr <= l.endDate);
         }
@@ -1159,6 +1197,17 @@
         function render() {
             const container = document.getElementById('view-container');
             if (!container) return;
+            // Replacing the register DOM otherwise resets the sideways scroll on phones.
+            const main = document.getElementById('main-content');
+            const keepPosition = container.dataset.view === state.view &&
+                ['weekly-register','guardian-followups'].includes(state.view);
+            const top = main.scrollTop;
+            const left = document.getElementById('weekly-grid')?.scrollLeft || 0;
+            const anchor = keepPosition && top > 0 && state.view === 'guardian-followups'
+                ? [...container.querySelectorAll('[data-v23-contact]')].find(b => b.getBoundingClientRect().bottom > main.getBoundingClientRect().top)
+                : null;
+            const anchorTop = anchor?.getBoundingClientRect().top;
+            container.dataset.view = state.view;
 
             if (state.view === 'login') {
                 container.innerHTML = `
@@ -1217,7 +1266,7 @@
                                 <div class="w-10 h-10 rounded-2xl bg-[#194e3b] text-white flex items-center justify-center flex-shrink-0"><i data-lucide="book-open" class="w-5 h-5"></i></div>
                                 <div class="min-w-0">
                                     <div class="font-black text-[#183f31] text-sm tracking-tight truncate">Faiza Masjid</div>
-                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.3.1</div>
+                                    <div class="text-[10px] font-semibold text-[#81938a] truncate">Attendance management • v2.3.2</div>
                                 </div>
                             </div>
                             <button onclick="handleLogout()" title="Log out" aria-label="Log out" class="bg-white border border-[#e2ebe5] rounded-2xl p-3 text-[#60796b] hover:text-red-600"><i data-lucide="log-out" class="w-4 h-4"></i></button>
@@ -1257,7 +1306,7 @@
                                 return `<div class="grid grid-cols-[88px_1fr_45px] sm:grid-cols-[115px_1fr_45px] gap-3 items-center"><div class="text-[11px] font-bold text-[#567466]">${new Date(day.date + 'T12:00:00').toLocaleDateString('en-PK',{day:'numeric',month:'short'})}</div><div class="session-bar"><div class="session-bar-fill" style="width:${percent}%"></div></div><div class="text-right text-[11px] font-extrabold text-[#214a39]">${percent}%</div></div>`;
                               }).join('')}</div>` : `<div class="text-center py-8"><i data-lucide="calendar-clock" class="w-7 h-7 mx-auto mb-3 text-[#91b5a2]"></i><p class="font-bold text-[#547464] text-xs">No attendance days saved yet</p><p class="text-[11px] text-[#8ca297] mt-1">Your recent sessions will appear here.</p></div>`}
                         </div>
-                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.3.1</div>
+                        <div class="text-center mt-6 text-[10px] text-[#90a298] font-semibold">Designed by HR Apex Studio · Version 2.3.2</div>
                     </div>
                 `;
             } else if(state.view==='class-management'){container.innerHTML=v23Management();
@@ -1268,7 +1317,7 @@
             } else if(state.view==='alerts'){container.innerHTML=proPage('Attendance alerts',alertRows(getAlerts()));
             } else if(state.view==='settings'){container.innerHTML=settingsMarkup();
             } else if(state.view==='activity'){container.innerHTML=activityMarkup();
-            } else if(state.view==='guardian-message'){if(!state.studentsReady){container.innerHTML=proPage('WhatsApp templates','<p>Loading students…</p>');}else{container.innerHTML=proPage('WhatsApp templates',`<div class="fm-row">${messageForm('')}</div>`);proMessageRefresh();}
+            } else if(state.view==='guardian-message'){if(!state.studentsReady){container.innerHTML=proPage('WhatsApp templates','<p>Loading students…</p>');}else{container.innerHTML=proPage('WhatsApp templates',`<div class="fm-row">${messageForm()}</div>`);bindMessageForm(document.getElementById("pro-msg-form"));}
             } else if (state.view === 'manage-students') {
                 const filteredStudents = activeStudents().filter(s => s.name.toLowerCase().includes(state.searchQuery) || String(s.rollNo).includes(state.searchQuery));
                 const lastRoll = state.students.length > 0 ? Math.max(...state.students.map(s => parseInt(s.rollNo) || 0)) : 0;
@@ -1487,7 +1536,7 @@
                         ${v23WeeklyControls(days)}
                         <!-- Grid Table Scrollable Container -->
                         <div class="bg-white rounded-[28px] border border-slate-100 shadow-xl overflow-hidden p-4">
-                            <div class="overflow-x-auto">
+                            <div class="overflow-x-auto" id="weekly-grid">
                                 <table class="w-full text-left border-collapse">
                                     <thead>
                                         <tr class="border-b border-slate-100">
@@ -1824,6 +1873,16 @@
             }
             renderNavigation();
             lucide.createIcons();
+            if (keepPosition) {
+                main.scrollTop = top;
+                const grid = document.getElementById('weekly-grid');
+                if (grid) grid.scrollLeft = left;
+                if (anchor) {
+                    const row = [...container.querySelectorAll('[data-v23-contact]')].find(b =>
+                        b.dataset.v23Contact === anchor.dataset.v23Contact && b.dataset.v23Date === anchor.dataset.v23Date);
+                    if (row) main.scrollTop += row.getBoundingClientRect().top - anchorTop;
+                }
+            }
         }
 
         function renderNavigation() {
@@ -1933,17 +1992,97 @@
         window.proAnnualPrint=()=>openProPrint('Annual teaching report',annualMarkup(annualData()));
         window.proAnnualExcel=async()=>{try{const x=annualData(),w=new ExcelJS.Workbook(),a=w.addWorksheet('Summary'),m=w.addWorksheet('Monthly attendance');a.addRows([['Faiza Masjid annual teaching report',proYear],['Students taught',x.roster],['Known admissions',x.admissions],['Unknown initial enrollment',x.unknown],['Certificates issued',x.issued],['Voided',x.voided],['Recorded teaching days',x.days],['Holiday calendar days',x.holidayDays],['Attendance',percent(x.rate)],['Departure reasons','Events'],...Object.entries(x.departures)]);m.addRows([['Month','Present','Absent','Leave','Attendance'],...x.months.map(r=>[r.month,r.P,r.A,r.L,percent(r.rate)])]);for(const sh of [a,m]){sh.columns.forEach((c,i)=>c.width=i===0?42:18);sh.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};sh.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF174D3C'}};}const buf=await w.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const link=document.createElement('a');link.href=url;link.download=`Faiza-annual-${proYear}.xlsx`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){showToast('Excel export failed','alert-circle');}};
         function annualPage(){if(!state.studentsReady||!state.attendanceReady||!state.holidaysReady||!state.leavesReady)return proPage('Annual teaching report','<p>Loading records…</p>');return proPage('Annual teaching report',`<div class="fm-row">${fmField('Year',`<input type="number" min="1900" max="${today().slice(0,4)}" value="${proYear}" onchange="proYearChange(this.value)">`)}<div class="fm-actions">${buttonPro('Print / PDF','proAnnualPrint()')}${buttonPro('Download Excel','proAnnualExcel()')}</div></div>${annualMarkup(annualData())}`);}
-        const messageKinds=['Student absence','Repeated absence','Graduation congratulations','Class holiday','Performance update'];
-        function messageText(s,kind,lang){const n=s.name;const en=[`${n} was absent from Quran class. Kindly let me know the reason.`,`${n} has missed several Quran classes. Kindly update me so we can support continuity in studies.`,`Alhamdulillah, congratulations on ${n}'s achievement at Faiza Masjid. May Allah bless this knowledge.`,`Please note that Quran class will be closed on [date] and resume on [date].`,`I would like to share an update about ${n}'s educational progress. Please contact me at your convenience.`];const ur=[`${n} قرآن کلاس میں غیر حاضر تھے۔ براہِ کرم غیر حاضری کی وجہ بتا دیں۔`,`${n} کئی دن سے قرآن کلاس میں غیر حاضر ہیں۔ براہِ کرم ان کی صورتحال سے آگاہ کریں۔`,`الحمدللہ، ${n} کی کامیابی پر مبارک باد۔ اللہ تعالیٰ ان کے علم میں برکت عطا فرمائے۔`,`قرآن کلاس [تاریخ] کو بند رہے گی اور [تاریخ] سے دوبارہ شروع ہوگی۔`,`${n} کی تعلیمی پیش رفت کے بارے میں بات کرنا چاہتا ہوں۔ براہِ کرم رابطہ کریں۔`];const i=messageKinds.indexOf(kind);return lang==='Urdu'?`السلام علیکم،\n\n${ur[i]}\n\nجزاک اللہ خیر\nحافظ رحمان علی`:`Assalamu Alaikum,\n\n${en[i]}\n\nJazakAllah Khair.\nHafiz Rehman Ali\nFaiza Masjid`;}
-        window.proMessageRefresh=()=>{const f=document.getElementById('pro-msg-form'),s=byId(f.student.value);if(s){f.message.value=messageText(s,f.kind.value,f.lang.value);f.phone.value=s.contactNo||'';}};
-        window.proWhatsApp=()=>{const f=document.getElementById('pro-msg-form'),phone=phonePK(f.phone.value);if(!phone||!f.message.value.trim()){showToast('Enter a valid phone and message','alert-circle');return;}window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(f.message.value),'_blank','noopener,noreferrer');logPro('WhatsApp message prepared',byId(f.student.value)?.name||'');};
-        window.proCopyMessage=async()=>{try{await navigator.clipboard.writeText(document.getElementById('pro-msg-form').message.value);showToast('Message copied','check-circle');}catch{showToast('Select and copy the text manually','info');}};
-        function messageForm(id){return `<form id="pro-msg-form" onsubmit="event.preventDefault();proWhatsApp()">${fmField('Student',`<select name="student" onchange="proMessageRefresh()">${reportStudentOptions()}</select>`)}${fmField('Template',`<select name="kind" onchange="proMessageRefresh()">${options(messageKinds)}</select>`)}${fmField('Language',`<select name="lang" onchange="proMessageRefresh()">${options(['English','Urdu'])}</select>`)}${fmField('Guardian phone','<input name="phone" type="tel">')}${fmField('Message','<textarea name="message" rows="8" required></textarea>')}<div class="fm-actions"><button class="fm-btn" type="submit">Open WhatsApp</button>${buttonPro('Copy','proCopyMessage()','outline')}</div><p class="fm-sub">Review details and send manually. No automatic messages.</p></form>`;}
-        function openMessage(id){openFm('Guardian communication',messageForm(id));const f=document.getElementById('pro-msg-form');if(id)f.student.value=id;proMessageRefresh();}
+        function messageForm(followup = false) {
+            const field = (title, control) => `<div class="fm-field"><label>${title}${control}</label></div>`;
+            const choices = Object.entries(purposes).map(([key,label]) =>
+                `<option value="${key}">${esc(label)}</option>`).join('');
+            return `<form id="${followup?'v231-message':'pro-msg-form'}" class="guardian-form" autocomplete="off">
+                ${followup?'':field('Student',`<select name="student" required>${reportStudentOptions()}</select>`)}
+                <div class="guardian-fields">
+                    ${field('Language',`<select name="lang">${options(['English','Urdu'])}</select>`)}
+                    ${field('Message purpose',`<select name="kind">${choices}</select>`)}
+                </div>
+                <p class="fm-sub" data-purpose-hint aria-live="polite"></p>
+                ${field('Guardian phone','<input type="tel" name="phone" dir="ltr">')}
+                ${field('Message','<textarea name="message" rows="6" required></textarea>')}
+                <div class="fm-actions">
+                    <button type="submit" class="fm-btn">Open WhatsApp</button>
+                    <button type="button" class="fm-btn outline" data-copy>Copy message</button>
+                </div>
+            </form>`;
+        }
+
+        function bindMessageForm(form, id, date = today(), language = 'English') {
+            const {student,lang,kind,phone,message} = form.elements;
+            const hint = form.querySelector('[data-purpose-hint]');
+            const followup = !student;
+            if (student && id) student.value = id;
+            lang.value = language;
+            if (date !== today()) kind.options[0].textContent = 'Absence on '+fmt(date);
+            let draft = '', selection, summary;
+            const dirty = () => message.value !== draft;
+            function fill(newStudent, initial = false) {
+                const s = byId(student ? student.value : id);
+                if (!s) return;
+                if (newStudent) phone.value = s.contactNo || '';
+                summary = v23Ready() ? absenceSummary(s.id,date,state.allAttendance,state.holidays,state.leaves) : null;
+                if (initial && followup && summary) kind.value = suggestedPurpose(summary);
+                const repeated = kind.value === 'repeated';
+                const count = summary?.previous.length;
+                hint.textContent = repeated ? (!summary ? 'Waiting for attendance records…'
+                    : !count ? 'No absences recorded last week. Write your own message or choose another purpose.'
+                    : `Last week only · ${fmt(summary.start)} – ${fmt(summary.end)} · ${count} absent`)
+                    : kind.value === 'holiday' ? 'Add the holiday and reopening dates before sending.' : '';
+                message.dir = lang.value === 'Urdu' ? 'rtl' : 'ltr';
+                message.lang = lang.value === 'Urdu' ? 'ur' : 'en';
+                message.placeholder = lang.value === 'Urdu' ? 'اپنا پیغام لکھیں' : 'Write your message';
+                draft = repeated && !summary ? '' : messageText(s.name,kind.value,lang.value,date,summary);
+                message.value = draft;
+                selection = {student:student?.value,lang:lang.value,kind:kind.value};
+            }
+            fill(true,true);
+            for (const control of [student,lang,kind].filter(Boolean)) {
+                control.onchange = () => {
+                    if (dirty() && !confirm('Replace your edited message with a new draft?')) {
+                        control.value = selection[control.name];
+                        return;
+                    }
+                    fill(control === student);
+                };
+            }
+            // Live changes may update the summary, but never overwrite a teacher's edits.
+            form.refreshAttendance = () => {
+                const s = byId(student ? student.value : id);
+                if (!s || !v23Ready()) return;
+                const next = absenceSummary(s.id,date,state.allAttendance,state.holidays,state.leaves);
+                if (kind.value === 'repeated' && summary?.previous.join() !== next.previous.join()) {
+                    if (!dirty()) fill(false);
+                    else hint.textContent = 'Attendance changed. Check the dates in your edited message before sending.';
+                }
+                summary = next;
+            };
+            form.onsubmit = e => {
+                e.preventDefault();
+                const number = phonePK(phone.value), text = message.value.trim();
+                if (!number || !text) return showToast('Enter a valid phone and message','alert-circle');
+                window.open('https://wa.me/'+number+'?text='+encodeURIComponent(text),'_blank','noopener,noreferrer');
+            };
+            form.querySelector('[data-copy]').onclick = async () => {
+                if (!message.value.trim()) return showToast('Write a message first','info');
+                try {
+                    await navigator.clipboard.writeText(message.value);
+                    showToast('Message copied','check-circle');
+                } catch {showToast('Select and copy the text manually','info');}
+            };
+        }
+        function openMessage(id) {
+            openFm('Guardian communication',messageForm());
+            bindMessageForm(document.getElementById('pro-msg-form'),id);
+        }
         function activityMarkup(){return proPage('Activity history',`<p class="fm-sub">This device only · up to 1,000 recent actions since v2.2. Not an audit log. Included in JSON backups.</p>${proActivity.map(a=>`<div class="fm-row"><strong>${esc(a.action)}</strong><p class="fm-sub">${esc(a.detail)} · ${esc(new Date(a.at).toLocaleString())}</p></div>`).join('')||'<p class="fm-sub">No activity recorded yet.</p>'}`);}
 
 
-        // v2.3.1: shared messaged flags on existing attendance documents.
+        // v2.3.2: shared messaged flags on existing attendance documents.
         let v23WeekDay='',v23Filter='all',v23FollowDate=today(),v23FollowFilter='all';
         let v231CloudStatus='loading';const v231Pending=new Set();
         // Old local contact notes are no longer used or uploaded. Remove this obsolete device-only store.
@@ -1961,8 +2100,32 @@ function v231Check(s,date){
   return `<label class="v231-check"><input type="checkbox" data-v231-check="${esc(s.id)}" data-v231-date="${esc(date)}" ${done?'checked':''} ${v231CanWrite(s.id,date)?'':'disabled'} aria-label="Mark ${esc(s.name)} as messaged for ${esc(date)}"><span>${pending?'Saving…':done?'Messaged':'Mark messaged'}</span></label>`;
 }
 function v231RefreshDialog(){
-  const el=document.getElementById('v231-dialog-check');if(!el)return;
-  const s=byId(el.dataset.student),date=el.dataset.date;if(s)el.innerHTML=v231Check(s,date);
+  const el=document.getElementById('v231-dialog-check');
+  if(!el)return;
+  const {student:id,date}=el.dataset, s=byId(id), form=document.getElementById('v231-message');
+  const button=document.getElementById('next-pending'), status=document.getElementById('pending-status');
+  const panel=document.getElementById('absence-summary');
+  const active=s && v23Ready() && v23Status(id,date)==='A';
+  el.innerHTML=active?v231Check(s,date):'';
+  form.querySelectorAll('button').forEach(b=>b.disabled=!active);
+  if(!active){
+    panel.textContent='';
+    button.disabled=true;
+    status.textContent=v23Ready()?'This absence has changed. Close and review the register.':'Waiting for attendance records…';
+    return;
+  }
+  form.refreshAttendance();
+  const summary=absenceSummary(id,date,state.allAttendance,state.holidays,state.leaves);
+  panel.innerHTML=`<div class="guardian-stats">
+    <span>Last week <b>${summary.previous.length}</b></span>
+    <span>This week <b>${summary.week}</b></span>
+    <span>This month <b>${summary.month}</b></span>
+    <span>In a row <b>${summary.consecutive}</b></span>
+  </div><p class="fm-sub">Last attended · ${summary.lastPresent?fmt(summary.lastPresent):'No record'}</p>`;
+  const students=v23Absent(date), pending=students.filter(st=>!v23Done(st.id,date));
+  button.disabled=!pending.some(st=>st.id!==id)||v231Pending.has(v231Key(id,date));
+  status.textContent=`${students.length} absent · ${students.length-pending.length} messaged · ${pending.length} pending`+
+    (pending.length?'':' · All guardians contacted ✓')+' · '+v231SyncLabel();
 }
 async function v231SaveCheck(id,date,checked){
   if(typeof checked!=='boolean'||!v231CanWrite(id,date)){render();v231RefreshDialog();return showToast('Reconnect and wait for attendance to sync','alert-circle');}
@@ -1997,19 +2160,36 @@ function v23Followups(){
   if(!v23Ready())return proPage('Guardian follow-ups',`<p class="fm-sub">${v231CloudStatus==='error'?'Attendance sync unavailable. Reconnect or sign in again.':'Loading attendance and student records…'}</p>`);
   const date=v23FollowDate,students=v23Absent(date),done=students.filter(s=>v23Done(s.id,date)).length;
   const shown=students.filter(s=>v23FollowFilter==='all'||((v23FollowFilter==='messaged')===v23Done(s.id,date)));
-  return proPage('Guardian follow-ups',`<section class="fm-row"><div class="v23-controls"><label for="v23-follow-date">Attendance date</label><input id="v23-follow-date" type="date" value="${date}" max="${today()}" onchange="v23SetFollowDate(this.value)">${buttonPro('Today','v23SetFollowDate(todayForV23())','outline')}</div><div class="pro-grid">${metric('Absent',students.length)}${metric('Pending',students.length-done)}${metric('Messaged',done)}</div><div class="v23-controls"><label for="v23-follow-filter">Show</label><select id="v23-follow-filter" onchange="v23SetFollowFilter(this.value)">${[['all','All absent students'],['pending','Pending'],['messaged','Messaged']].map(([v,l])=>`<option value="${v}" ${v===v23FollowFilter?'selected':''}>${l}</option>`).join('')}</select>${buttonPro('Weekly register',`v23OpenWeek('${date}')`,'outline')}</div><p class="fm-sub">${v231SyncLabel()} · Tick after sending. Only the checkmark is saved.</p></section>${shown.map(s=>`<div class="fm-row v231-student"><div><strong>${esc(s.name)}</strong><p class="fm-sub">Roll ${esc(s.rollNo)}${phonePK(s.contactNo)?'':' · No valid phone saved'}</p></div><div class="v231-actions">${v23ContactButton(s,date)}${v231Check(s,date)}</div></div>`).join('')||`<div class="fm-row fm-sub">${getActiveHoliday(date)?'Class holiday':!state.allAttendance.some(d=>d.date===date)?'No saved attendance for this date.':students.length?'No students match this filter.':'No recorded absences for this date.'}</div>`}`);
+  return proPage('Guardian follow-ups',`<section class="fm-row"><div class="v23-controls"><label for="v23-follow-date">Attendance date</label><input id="v23-follow-date" type="date" value="${date}" max="${today()}" onchange="v23SetFollowDate(this.value)">${buttonPro('Today','v23SetFollowDate(todayForV23())','outline')}</div><div class="pro-grid">${metric('Absent',students.length)}${metric('Pending',students.length-done)}${metric('Messaged',done)}</div><div class="v23-controls"><label for="v23-follow-filter">Show</label><select id="v23-follow-filter" onchange="v23SetFollowFilter(this.value)">${[['all','All absent students'],['pending','Pending'],['messaged','Messaged']].map(([v,l])=>`<option value="${v}" ${v===v23FollowFilter?'selected':''}>${l}</option>`).join('')}</select>${buttonPro('Weekly register',`v23OpenWeek('${date}')`,'outline')}</div><p class="fm-sub">${v231SyncLabel()} · Tick after sending. Only the checkmark is saved.</p></section>${shown.map(s=>`<div class="fm-row v231-student"><div><strong>${esc(s.name)}</strong><p class="fm-sub">Roll ${esc(s.rollNo)}${phonePK(s.contactNo)?'':' · No valid phone saved'}</p></div><div class="v231-actions">${v23ContactButton(s,date)}${v231Check(s,date)}</div></div>`).join('')||`<div class="fm-row fm-sub">${getActiveHoliday(date)?'Class holiday':!state.allAttendance.some(d=>d.date===date)?'No saved attendance for this date.':students.length&&done===students.length?'All guardians contacted ✓':students.length?'No students match this filter.':'No recorded absences for this date.'}</div>`}`);
 }
 function v23OpenWeek(date){if(validDate(date)){state.selectedWeekStart=localDateString(getMonday(new Date(date+'T12:00:00')));v23WeekDay=date;v23Filter='all';if(fmDialog().open)window.closeLifecycle();window.setView('weekly-register');}}
 
-function v23OpenContact(id,date){
-  const s=byId(id);if(!s||!v23Ready()||v23Status(id,date)!=='A')return showToast('No saved absence for this student and date','info');
-  openFm('Message guardian',`<p class="fm-sub">${esc(s.name)} · Absent ${fmt(date)}</p><form id="v231-message"><label class="fm-field">Language<select name="lang"><option>English</option><option>Urdu</option></select></label><label class="fm-field">Guardian phone<input name="phone" type="tel" value="${esc(s.contactNo||'')}"></label><label class="fm-field">Message<textarea name="message" rows="7" required></textarea></label><div class="fm-actions"><button class="fm-btn" type="submit">Open WhatsApp</button><button class="fm-btn outline" id="v231-copy" type="button">Copy</button></div></form><div id="v231-dialog-check" class="fm-row" data-student="${esc(id)}" data-date="${esc(date)}">${v231Check(s,date)}</div><p class="fm-sub">Send the message in WhatsApp, then tick Messaged. Message text is not stored.</p>`);
-  const f=document.getElementById('v231-message');
-  const draft=()=>{f.message.value=messageText(s,'Student absence',f.lang.value)+(f.lang.value==='Urdu'?'\n\nغیر حاضری کی تاریخ: ':'\n\nAttendance date: ')+date;};
-  draft();f.lang.onchange=draft;
-  f.onsubmit=e=>{e.preventDefault();const phone=phonePK(f.phone.value),message=f.message.value.trim();if(!phone||!message)return showToast('Enter a valid phone and message','alert-circle');window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');};
-  document.getElementById('v231-copy').onclick=async()=>{try{await navigator.clipboard.writeText(f.message.value);showToast('Message copied','check-circle');}catch{showToast('Select and copy the text manually','info');}};
-  lucide.createIcons();
+function v23OpenContact(id,date,language='English'){
+  const s=byId(id);
+  if(!s||!v23Ready()||v23Status(id,date)!=='A')return showToast('No saved absence for this student and date','info');
+  openFm('Message guardian',`
+    <div class="guardian-header">
+      <strong>${esc(s.name)}</strong>
+      <p class="fm-sub">Roll ${esc(s.rollNo)} · Absent on ${fmt(date)}</p>
+      <div id="absence-summary"></div>
+    </div>
+    ${messageForm(true)}
+    <div class="guardian-footer">
+      <div class="pro-row">
+        <div id="v231-dialog-check" data-student="${esc(id)}" data-date="${date}"></div>
+        <button type="button" class="fm-btn secondary" id="next-pending">Next pending student →</button>
+      </div>
+      <p id="pending-status" class="fm-sub" role="status"></p>
+      <p class="fm-sub">Tick after sending. Only the checkmark for ${fmt(date)} is saved.</p>
+    </div>`);
+  const form=document.getElementById('v231-message');
+  bindMessageForm(form,id,date,language);
+  document.getElementById('next-pending').onclick=()=>{
+    const next=nextPending(v23Absent(date),id,studentId=>v23Done(studentId,date));
+    if(next)v23OpenContact(next.id,date,form.elements.lang.value);
+  };
+  v231RefreshDialog();
+  fmDialog().scrollTop=0;
 }
 function v23Saved(date,records){const p=Object.values(records).filter(x=>x==='P').length,a=Object.values(records).filter(x=>x==='A').length,l=Object.values(records).filter(x=>x==='L').length;openFm('Attendance saved',`<p class="fm-sub">${fmt(date)} · Saved to cloud</p><div class="pro-grid">${metric('Present',p)}${metric('Absent',a)}${metric('Leave',l)}</div><div class="fm-actions">${buttonPro('Open weekly register',`v23OpenWeek('${date}')`,'')}${a?buttonPro('Review absent students',`v23OpenFollowups('${date}')`):''}${buttonPro('Return to dashboard','closeLifecycle()','outline')}</div>`);}
 function v23Management(){
